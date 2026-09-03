@@ -3,7 +3,7 @@
 #
 #  PURPOSE   : All logic for Asset Master - table render, Smart Asset ID
 #              generation (AMS Asset ID hidden + Display ID + computed Full ID),
-#              Add/Edit, Assign/Reassign/Return, Transfer between sites, Not
+#              Add/Edit, Assign/Asset Edit/Return, Transfer between sites, Not
 #              Working, Retire / Scrap, Replace, and the "Asset ID Record"
 #              lifecycle history popup. Plus bulk Import / Export / Template.
 #
@@ -22,7 +22,7 @@
 const AST_STATE = {
     assets: DUMMY_ASSETS, /* live reference - DUMMY_ASSETS is the DB-backed collection cache */
     editingId: null,      /* asset.id currently being edited/acted on (Add modal = null) */
-    assignMode: null,     /* "assign" | "reassign" - which action opened modalAssign */
+    assignMode: null,     /* "assign" | "edit" - which action opened modalAssign */
     formCounters: {},     /* per-form sequence counters for generated form numbers */
     viewKey: null,        /* asset.id whose details are open in modalView */
     historyKey: null,     /* asset.id whose ID record is open in modalHistory */
@@ -130,7 +130,7 @@ function renderAssetTable() {
                         <button data-action="edit" data-key="${amsEsc(a.id)}">Edit</button>
                         <div class="menu-divider"></div>
                         <button data-action="assign" data-key="${amsEsc(a.id)}" ${(a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Assign</button>
-                        <button data-action="reassign" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Reassign</button>
+                        <button data-action="editAssign" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Asset Edit</button>
                         <button data-action="return" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Return</button>
                         <button data-action="transfer" data-key="${amsEsc(a.id)}" ${(a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Transfer</button>
                         <div class="menu-divider"></div>
@@ -304,7 +304,7 @@ function amsWireRowActions() {
         if (action === "view") amsOpenViewModal(key);
         else if (action === "edit") amsOpenEditModal(key);
         else if (action === "assign") amsOpenAssignModal(key, "assign");
-        else if (action === "reassign") amsOpenAssignModal(key, "reassign");
+        else if (action === "editAssign") amsOpenAssignModal(key, "edit");
         else if (action === "return") amsReturnAsset(key);
         else if (action === "transfer") amsOpenTransferModal(key);
         else if (action === "notworking") amsMarkNotWorking(key);
@@ -433,14 +433,15 @@ function amsWireQuickAddPopovers() {
 }
 
 /* =============================================================================
-   10) ACCESSORIES CHECKLIST RENDERER + QUICK-ADD (Assign/Reassign/Replace)
+   10) ACCESSORIES CHECKLIST RENDERER + QUICK-ADD (Assign/Asset Edit/Replace)
    ===========================================================================*/
-function amsRenderAccessoriesChecklist(containerId, assetType) {
+function amsRenderAccessoriesChecklist(containerId, assetType, selected) {
     const options = amsGetAccessoryOptions(assetType);
     const container = document.getElementById(containerId);
     if (!container) return;
+    const selectedSet = new Set((selected || []).map(v => String(v)));
     container.innerHTML = options.length
-        ? options.map((opt, i) => `<label><input type="checkbox" class="acc-check" value="${amsEsc(opt)}" id="${containerId}-${i}"> ${amsEsc(opt)}</label>`).join("")
+        ? options.map((opt, i) => `<label><input type="checkbox" class="acc-check" value="${amsEsc(opt)}" id="${containerId}-${i}"${selectedSet.has(opt) ? " checked" : ""}> ${amsEsc(opt)}</label>`).join("")
         : `<div class="no-accessories">No common accessories defined for this asset type yet - use the + button above to add one</div>`;
 }
 
@@ -741,7 +742,7 @@ function amsDownloadAssetHistory() {
 }
 
 /* =============================================================================
-   14) ASSIGN / REASSIGN MODAL
+   14) ASSIGN / ASSET EDIT MODAL
    ===========================================================================*/
 function amsPopulateEmpDropdowns() {
     const activeEmps = AMS_STATE_EMPLOYEES_REF().filter(e => e.status === "Active");
@@ -753,19 +754,34 @@ function amsPopulateEmpDropdowns() {
     document.getElementById("assignSubEmp").innerHTML = opts(true);
 }
 
+function amsLastAssignDate(a) {
+    if (!a || !a.history || !a.history.length) return "";
+    for (let i = a.history.length - 1; i >= 0; i--) {
+        const act = String(a.history[i].action || "");
+        if (act.indexOf("Assigned") === 0 || act.indexOf("Reassigned") === 0 || act.indexOf("Assignment updated") === 0) {
+            return a.history[i].date || "";
+        }
+    }
+    return "";
+}
+
 function amsOpenAssignModal(key, mode) {
     const a = AST_STATE.assets.find(x => x.id === key);
     if (!a) return;
     AST_STATE.editingId = key;
     AST_STATE.assignMode = mode;
-    document.getElementById("assignModalTitle").textContent = mode === "reassign" ? "Reassign Asset" : "Assign Asset";
+    document.getElementById("assignModalTitle").textContent = mode === "edit" ? "Edit Asset Assignment" : "Assign Asset";
+    const confirmBtn = document.getElementById("btnConfirmAssign");
+    if (confirmBtn) confirmBtn.textContent = mode === "edit" ? "Save Changes" : "Confirm";
     amsPopulateEmpDropdowns();
     document.getElementById("assignDirectEmp").value = a.assignedTo || "";
     document.getElementById("assignSubEmp").value = a.assignedToSubordinate || (a.assignedSubText ? "__other__" : "");
     document.getElementById("assignSubText").value = a.assignedSubText || "";
     document.getElementById("assignSubText").style.display = a.assignedSubText ? "block" : "none";
-    document.getElementById("assignDate").value = new Date().toISOString().slice(0, 10); /* suggested default - user can pick any date */
-    amsRenderAccessoriesChecklist("assignAccessories", a.type);
+    const dateEl = document.getElementById("assignDate");
+    if (mode === "edit") dateEl.value = amsLastAssignDate(a) || new Date().toISOString().slice(0, 10);
+    else dateEl.value = new Date().toISOString().slice(0, 10);
+    amsRenderAccessoriesChecklist("assignAccessories", a.type, mode === "edit" ? (a.accessories || []) : []);
 
     amsOpenModal("modalAssign");
 }
@@ -795,8 +811,6 @@ function amsConfirmAssign() {
     if (!directId) { alert("Select a Direct Employee to assign this asset to."); return; }
 
     const directEmp = amsGetEmployeeByAmsId(directId);
-    const prevHolderId = a.assignedTo;
-    const prevHolder = prevHolderId ? amsGetEmployeeByAmsId(prevHolderId) : null;
     a.assignedTo = directId;
     a.assignedToSubordinate = subId && subId !== "__other__" ? subId : null;
     a.assignedSubText = subText || null;
@@ -807,21 +821,10 @@ function amsConfirmAssign() {
     const accessories = amsGetCheckedAccessories("assignAccessories");
     a.accessories = accessories;
 
-    /* On a REASSIGN the previous holder also gets a record, so the asset's
-       lifecycle (and Asset Distribution) keeps the reassigned-away employee's
-       history instead of silently dropping it. */
-    if (AST_STATE.assignMode === "reassign" && prevHolderId && prevHolderId !== directId) {
-        a.history.push({
-            date: assignDate,
-            action: `Reassigned from ${prevHolder ? prevHolder.name : prevHolderId}`,
-            empId: prevHolderId, empName: prevHolder ? prevHolder.name : "", empDept: prevHolder ? prevHolder.dept : "",
-            assetIdFull: a.id, statusLabel: "Assigned",
-        });
-    }
-
+    const isEdit = AST_STATE.assignMode === "edit";
     a.history.push({
         date: assignDate,
-        action: AST_STATE.assignMode === "reassign" ? "Reassigned" : "Assigned - New",
+        action: isEdit ? "Assignment updated" : "Assigned - New",
         empId: directEmp ? directEmp.empId : "", empName: directEmp ? directEmp.name : "", empDept: directEmp ? directEmp.dept : "",
         assetIdFull: a.id, statusLabel: "Assigned",
         accessories: accessories.length ? accessories.join(", ") : "",
@@ -830,7 +833,7 @@ function amsConfirmAssign() {
     const holderBits = [];
     if (assignedSub) holderBits.push(assignedSub === "__other__" ? subText : (amsGetEmployeeByAmsId(assignedSub) || {}).name || assignedSub);
     const holderNote = holderBits.length ? ` (${holderBits.join(" / ")})` : "";
-    amsNotify(`Asset ${a.id} ${AST_STATE.assignMode === "reassign" ? "reassigned" : "assigned"} to ${directEmp ? directEmp.name : directId}${holderNote}`, "success");
+    amsNotify(`Asset ${a.id} ${isEdit ? "assignment updated for" : "assigned to"} ${directEmp ? directEmp.name : directId}${holderNote}`, "success");
 
     amsCloseModal("modalAssign");
     amsDbSaveAsync("assets");
@@ -1099,6 +1102,7 @@ function amsSubmitReplaceForm(e) {
 function amsHistoryEventType(action) {
     if (action.indexOf("Transferred") === 0) return { label: "Transfer", cls: "badge-transfer" };
     if (action.indexOf("Reassigned") === 0) return { label: "Reassign", cls: "badge-amber" };
+    if (action === "Assignment updated") return { label: "Asset Edit", cls: "badge-amber" };
     if (action === "Assigned - New") return { label: "Assign", cls: "badge-green" };
     if (action === "Returned") return { label: "Return", cls: "badge-grey" };
     if (action.indexOf("Replaced by") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
@@ -1151,7 +1155,9 @@ function amsSubordinateAssetsForEmpDetailed(empId) {
     const directReports = AMS_STATE_EMPLOYEES_REF().filter(e => e.reportsTo === empId);
     let list = [];
     directReports.forEach(r => {
-        amsOwnedAssetsForEmp(r.empId).forEach(a => list.push({ ...a, subName: r.name, subEmpId: r.empId }));
+        amsOwnedAssetsForEmp(r.empId).forEach(a => list.push({
+            ...a, subName: r.name, subEmpId: amsGetEmployeeDisplayId(r),
+        }));
     });
     return list;
 }
@@ -1286,9 +1292,12 @@ function amsGenerateAssetIssueFormPrint(key, extraRemarks) {
         site: sa.currentSite || sa.site, holder: sa.subName, holderId: sa.subEmpId,
     }));
     subOwned.forEach(oa => {
+        const holderEmp = oa.assignedToSubordinate ? amsGetEmployeeByAmsId(oa.assignedToSubordinate) : null;
         subRows.push({
             id: amsPrintAssetId(oa), type: oa.type, makeModel: oa.makeModel,
-            site: oa.currentSite || oa.site, holder: amsAssetHolderLabel(oa), holderId: "",
+            site: oa.currentSite || oa.site,
+            holder: holderEmp ? holderEmp.name : (oa.assignedSubText || amsAssetHolderLabel(oa)),
+            holderId: holderEmp ? amsGetEmployeeDisplayId(holderEmp) : "",
         });
     });
     const subordinateHtml = subRows.length ? `
@@ -1553,7 +1562,7 @@ async function initAssets() {
     document.getElementById("fType").addEventListener("change", amsUpdateAssetIdPreview);
     document.getElementById("assetForm").addEventListener("submit", amsSubmitAssetForm);
 
-    /* Assign/Reassign */
+    /* Assign / Asset Edit */
     document.getElementById("btnConfirmAssign").addEventListener("click", amsConfirmAssign);
     amsWireAssignOtherToggles();
 
