@@ -2,7 +2,7 @@
 <!--
 #-------------- Start Code for : ASSET MASTER PAGE (assets.html) ---------------
 #
-#  PURPOSE   : Core Asset Master - Add/Edit assets, Assign/Return/Reassign to
+#  PURPOSE   : Core Asset Master - Add/Edit assets, Assign/Return/Asset Edit to
 #              employees, Transfer between sites, mark Not Working, Retire / Scrap,
 #              Replace, and view the full lifecycle "Asset ID Record" for every
 #              asset. Plus bulk Import / Export / Template.
@@ -22,7 +22,7 @@
 #      js/layout.js (sidebar/header), js/assets.js (this page)
 #------------------------------------------------------------------------------
 -->
-<html lang="en" data-theme="dark-grey">
+<html lang="en" data-theme="platinum" data-ui-style="glass">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -30,6 +30,7 @@
 
     <link rel="stylesheet" href="../css/themes.css">
     <link rel="stylesheet" href="../css/main.css">
+    <link rel="stylesheet" href="../css/ui-styles.css">
     <link rel="stylesheet" href="../css/assets.css">
 </head>
 <body>
@@ -43,11 +44,8 @@
 
             <div class="app-content">
                 <!-- ==================== PAGE HEADING ==================== -->
-                <div class="page-heading flex items-center justify-between">
-                    <div>
-                        <h1>Asset Master</h1>
-                        <p>Manage assets and their full lifecycle - assignment, transfer, repair, retirement.</p>
-                    </div>
+                <div class="page-heading">
+                    <p>Manage assets and their full lifecycle - assignment, transfer, repair, retirement.</p>
                 </div>
 
                 <!-- ==================== STOCK SUMMARY ==================== -->
@@ -55,17 +53,22 @@
                     <!-- Filled by assets.js -> renderAssetStockSummary() -->
                 </section>
 
-                <div class="card card-compact" style="margin-bottom:16px;">
-                    <div class="card-header"><h3>Stock by Asset Type</h3></div>
-                    <div class="table-wrap">
-                        <table class="table" id="assetStockByTypeTable"></table>
+                <details class="stock-by-type">
+                    <summary>Stock by Asset Type</summary>
+                    <div class="card card-compact">
+                        <div class="table-wrap">
+                            <table class="table" id="assetStockByTypeTable"></table>
+                        </div>
                     </div>
-                </div>
+                </details>
 
                 <!-- ==================== TOOLBAR ==================== -->
                 <div class="asset-toolbar">
                     <div class="asset-toolbar-left">
                         <input type="search" id="searchBox" class="search-input" placeholder="Search Asset ID, type, make, serial...">
+                        <select id="siteFilter" class="select" style="width:auto;">
+                            <option value="">All Sites</option>
+                        </select>
                         <select id="statusFilter" class="select" style="width:auto;">
                             <option value="">All Statuses</option>
                             <option value="In Store">In Store</option>
@@ -76,11 +79,7 @@
                             <option value="Retired / Scrapped">Retired / Scrapped</option>
                             <option value="Replaced">Replaced</option>
                         </select>
-                        <!-- Demo-only toggle: simulates a Super Root user. AMS Asset ID
-                             stays hidden unless this is on. Same pattern as v3-3. -->
-                        <label class="role-toggle">
-                            <input type="checkbox" id="superRootToggle"> Viewing as Super Root
-                        </label>
+                        <button type="button" class="btn btn-secondary btn-clear-filters" id="btnClearFilters" title="Clear column filters">Clear filters</button>
                     </div>
                     <div class="flex items-center gap-8">
                         <button class="btn btn-primary" id="btnAddAsset">&#43; Add Asset</button>
@@ -131,6 +130,21 @@
                             <select id="fStatus" class="select" required></select>
                         </div>
                         <div class="field">
+                            <label>Category <span class="req">*</span></label>
+                            <div class="select-with-add">
+                                <select id="fCategory" class="select" required></select>
+                                <button type="button" class="btn-quickadd" data-quickadd="category" title="Add new Category">+</button>
+                                <div class="quickadd-popover" id="qaPopoverCategory">
+                                    <label class="qa-label">New Category Name</label>
+                                    <input type="text" id="qaCategoryName" placeholder="e.g. Software License">
+                                    <div class="qa-actions">
+                                        <button type="button" class="btn btn-secondary" data-qa-cancel="category">Cancel</button>
+                                        <button type="button" class="btn btn-primary" data-qa-save="category">Add</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="field">
                             <label>Asset Type <span class="req">*</span></label>
                             <div class="select-with-add">
                                 <select id="fType" class="select" required></select>
@@ -143,21 +157,6 @@
                                     <div class="qa-actions">
                                         <button type="button" class="btn btn-secondary" data-qa-cancel="type">Cancel</button>
                                         <button type="button" class="btn btn-primary" data-qa-save="type">Add</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Category <span class="req">*</span></label>
-                            <div class="select-with-add">
-                                <select id="fCategory" class="select" required></select>
-                                <button type="button" class="btn-quickadd" data-quickadd="category" title="Add new Category">+</button>
-                                <div class="quickadd-popover" id="qaPopoverCategory">
-                                    <label class="qa-label">New Category Name</label>
-                                    <input type="text" id="qaCategoryName" placeholder="e.g. Software License">
-                                    <div class="qa-actions">
-                                        <button type="button" class="btn btn-secondary" data-qa-cancel="category">Cancel</button>
-                                        <button type="button" class="btn btn-primary" data-qa-save="category">Add</button>
                                     </div>
                                 </div>
                             </div>
@@ -274,7 +273,7 @@
     </div>
 
     <!-- ====================================================================
-         MODAL : ASSIGN / REASSIGN ASSET
+         MODAL : ASSIGN / ASSET EDIT (assignment)
          ==================================================================== -->
     <div class="modal-overlay" id="modalAssign">
         <div class="modal modal-lg">
@@ -484,20 +483,21 @@
         </div>
     </div>
 
-    <script src="../js/dummy-data.js"></script>
-    <script src="../js/theme.js"></script>
-    <script src="../js/app.js"></script>
-    <script src="../js/layout.js"></script>
-    <script src="../js/sortable.js"></script>
-    <script src="../js/vendor/xlsx.full.min.js"></script>
-    <script src="../js/xlsx-helpers.js"></script>
-    <script src="../js/print-docs.js"></script>
-    <script src="../js/assets.js"></script>
+    <script defer src="../js/dummy-data.js"></script>
+    <script defer src="../js/theme.js"></script>
+    <script defer src="../js/app.js"></script>
+    <script defer src="../js/layout.js"></script>
+    <script defer src="../js/sortable.js"></script>
+    <script defer src="../js/xlsx-helpers.js"></script>
+    <script defer src="../js/print-docs.js"></script>
+    <script defer src="../js/assets.js"></script>
     <script>
-        initLayout("assets");
-        initAssets();
-        amsPopulateVendorSelects();
-        amsWireVendorQuickAdds();
+        document.addEventListener("DOMContentLoaded", function () {
+            initLayout("assets");
+            initAssets();
+            amsPopulateVendorSelects();
+            amsWireVendorQuickAdds();
+        });
     </script>
 </body>
 </html>

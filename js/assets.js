@@ -3,7 +3,7 @@
 #
 #  PURPOSE   : All logic for Asset Master - table render, Smart Asset ID
 #              generation (AMS Asset ID hidden + Display ID + computed Full ID),
-#              Add/Edit, Assign/Reassign/Return, Transfer between sites, Not
+#              Add/Edit, Assign/Asset Edit/Return, Transfer between sites, Not
 #              Working, Retire / Scrap, Replace, and the "Asset ID Record"
 #              lifecycle history popup. Plus bulk Import / Export / Template.
 #
@@ -22,7 +22,7 @@
 const AST_STATE = {
     assets: DUMMY_ASSETS, /* live reference - DUMMY_ASSETS is the DB-backed collection cache */
     editingId: null,      /* asset.id currently being edited/acted on (Add modal = null) */
-    assignMode: null,     /* "assign" | "reassign" - which action opened modalAssign */
+    assignMode: null,     /* "assign" | "edit" - which action opened modalAssign */
     formCounters: {},     /* per-form sequence counters for generated form numbers */
     viewKey: null,        /* asset.id whose details are open in modalView */
     historyKey: null,     /* asset.id whose ID record is open in modalHistory */
@@ -47,8 +47,18 @@ function amsGenerateAmsAssetId(typeShort) {
     const now = new Date();
     const pad = n => String(n).padStart(2, "0");
     const ts = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${String(now.getFullYear()).slice(2)}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const seq = AST_STATE.assets.filter(a => a.type && amsTypeShort(a.type) === typeShort).length + 1;
-    return `AMS-${typeShort}-${ts}-${String(seq).padStart(6, "0")}`;
+    /* max+1 within this type+timestamp. This ID is the stable key that links a
+       SIM card to its mobile, so a count-based sequence that repeats an existing
+       ID (two rows in one import / after a delete) would mis-link the SIM. */
+    const prefix = `AMS-${typeShort}-${ts}-`;
+    let maxSeq = 0;
+    AST_STATE.assets.forEach(a => {
+        const id = String(a.amsAssetId || "");
+        if (id.indexOf(prefix) !== 0) return;
+        const n = parseInt(id.slice(prefix.length), 10);
+        if (!isNaN(n)) maxSeq = Math.max(maxSeq, n);
+    });
+    return `${prefix}${String(maxSeq + 1).padStart(6, "0")}`;
 }
 
 function amsGenerateDisplayId(typeShort) {
@@ -74,19 +84,13 @@ const AST_STATUS_BADGE = {
     "Transfer": "badge-blue", "Not Working": "badge-red", "Retired / Scrapped": "badge-red", "Replaced": "badge-grey",
 };
 
-function renderAssetTable() {
-    const searchTerm = (document.getElementById("searchBox").value || "").toLowerCase();
-    const statusFilterVal = document.getElementById("statusFilter").value;
-    const showAmsId = document.getElementById("superRootToggle").checked;
+function amsPopulateAssetFilters() {
+    const assets = AST_STATE.assets || [];
+    amsFillSelectOptions(document.getElementById("siteFilter"), "All Sites", amsUniqueSorted(assets.map(a => a.currentSite || a.site)));
+}
 
-    const filtered = AST_STATE.assets
-        .filter(a => {
-            if (statusFilterVal && a.status !== statusFilterVal) return false;
-            if (!searchTerm) return true;
-            return [a.id, a.type, a.make, a.model, a.serialNumber].some(v => String(v || "").toLowerCase().includes(searchTerm));
-        });
-
-    const getters = {
+function amsAssetTableGetters() {
+    return {
         amsAssetId: a => a.amsAssetId || "",
         id: a => amsComputeFullId(a),
         type: a => a.type,
@@ -99,7 +103,27 @@ function renderAssetTable() {
         },
         warranty: a => a.warrantyEnd || "",
     };
-    const sortedFiltered = amsSortRows("assetTable", filtered, getters);
+}
+
+function amsToolbarFilteredAssets() {
+    const searchTerm = (document.getElementById("searchBox").value || "").toLowerCase();
+    const statusFilterVal = (document.getElementById("statusFilter") || {}).value || "";
+    const siteFilterVal = (document.getElementById("siteFilter") || {}).value || "";
+    return (AST_STATE.assets || []).filter(a => {
+        if (statusFilterVal && a.status !== statusFilterVal) return false;
+        if (siteFilterVal && (a.currentSite || a.site) !== siteFilterVal) return false;
+        if (!searchTerm) return true;
+        return [a.id, a.type, a.make, a.model, a.serialNumber].some(v => String(v || "").toLowerCase().includes(searchTerm));
+    });
+}
+
+function renderAssetTable() {
+    amsPopulateAssetFilters();
+    const showAmsId = (typeof amsIsSupremeRoot === "function" && amsIsSupremeRoot());
+    const filtered = amsToolbarFilteredAssets();
+    const getters = amsAssetTableGetters();
+    const colFiltered = amsFilterRows("assetTable", filtered, getters);
+    const sortedFiltered = amsSortRows("assetTable", colFiltered, getters);
 
     const rows = sortedFiltered
         .map(a => {
@@ -124,13 +148,13 @@ function renderAssetTable() {
                 <td>${assignedDisplay}</td>
                 <td class="mono-cell">${amsFormatDate(a.warrantyEnd) || "-"}</td>
                 <td class="actions-cell">
-                    <button class="actions-trigger" data-actions-for="${amsEsc(a.id)}" title="Actions">Actions &#9662;</button>
+                    <button class="actions-trigger" data-actions-for="${amsEsc(a.id)}" title="Actions">Actions ${typeof amsUiIcon === "function" ? amsUiIcon("caret") : ""}</button>
                     <div class="actions-menu" id="menu-${amsEsc(a.id)}">
                         <button data-action="view" data-key="${amsEsc(a.id)}">View</button>
                         <button data-action="edit" data-key="${amsEsc(a.id)}">Edit</button>
                         <div class="menu-divider"></div>
                         <button data-action="assign" data-key="${amsEsc(a.id)}" ${(a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Assign</button>
-                        <button data-action="reassign" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Reassign</button>
+                        <button data-action="editAssign" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Asset Edit</button>
                         <button data-action="return" data-key="${amsEsc(a.id)}" ${(!a.assignedTo || a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Return</button>
                         <button data-action="transfer" data-key="${amsEsc(a.id)}" ${(a.status === "Retired / Scrapped" || a.status === "Not Working") ? "disabled" : ""}>Transfer</button>
                         <div class="menu-divider"></div>
@@ -146,7 +170,10 @@ function renderAssetTable() {
         });
 
     const headExtra = showAmsId ? amsSortableTh("assetTable", "amsAssetId", "AMS Asset ID") : "";
-    const totalMatches = filtered.length;
+    const filterKeys = showAmsId
+        ? ["amsAssetId", "id", "type", "make", "site", "status", "assigned", "warranty", ""]
+        : ["id", "type", "make", "site", "status", "assigned", "warranty", ""];
+    const totalMatches = colFiltered.length;
     document.getElementById("assetTable").innerHTML = `
         <thead><tr>
             ${headExtra}
@@ -158,8 +185,9 @@ function renderAssetTable() {
             ${amsSortableTh("assetTable", "assigned", "Assigned To")}
             ${amsSortableTh("assetTable", "warranty", "Warranty End")}
             <th></th>
-        </tr></thead>
+        </tr>${amsFilterHeadRow("assetTable", filterKeys)}</thead>
         <tbody>${rows.join("") || `<tr><td colspan="9" class="empty-note" style="text-align:center;padding:28px;">No assets found</td></tr>`}</tbody>`;
+    if (typeof amsFilterRestoreFocus === "function") amsFilterRestoreFocus("assetTable");
 
     const footer = document.getElementById("assetTableFooter");
     if (footer) {
@@ -304,7 +332,7 @@ function amsWireRowActions() {
         if (action === "view") amsOpenViewModal(key);
         else if (action === "edit") amsOpenEditModal(key);
         else if (action === "assign") amsOpenAssignModal(key, "assign");
-        else if (action === "reassign") amsOpenAssignModal(key, "reassign");
+        else if (action === "editAssign") amsOpenAssignModal(key, "edit");
         else if (action === "return") amsReturnAsset(key);
         else if (action === "transfer") amsOpenTransferModal(key);
         else if (action === "notworking") amsMarkNotWorking(key);
@@ -324,10 +352,16 @@ function amsCloseModal(id) { document.getElementById(id).classList.remove("open"
 /* =============================================================================
    7) POPULATE FORM DROPDOWNS (Type / Category / Make / Sites / Status)
    ===========================================================================*/
-function amsPopulateAssetDropdowns() {
-    document.getElementById("fType").innerHTML = AMS_DUMMY_ASSET_TYPES.filter(t => t.active).map(t => `<option value="${amsEsc(t.name)}">${amsEsc(t.name)}</option>`).join("");
-    document.getElementById("fCategory").innerHTML = AMS_DUMMY_ASSET_CATEGORIES.filter(c => c.active).map(c => `<option value="${amsEsc(c.name)}">${amsEsc(c.name)}</option>`).join("");
-    document.getElementById("fMake").innerHTML = AMS_DUMMY_ASSET_MAKES.filter(m => m.active).map(m => `<option value="${amsEsc(m.name)}">${amsEsc(m.name)}</option>`).join("");
+function amsPageKind() { return "Assets"; }
+
+function amsPopulateAssetDropdowns(selected) {
+    selected = selected || {};
+    const catEl = document.getElementById("fCategory");
+    const typeEl = document.getElementById("fType");
+    amsFillCategorySelect(catEl, amsPageKind(), selected.category || catEl.value);
+    const category = catEl.value;
+    amsFillTypeSelect(typeEl, amsPageKind(), category, selected.type || typeEl.value);
+    amsFillMakeSelect(document.getElementById("fMake"), typeEl.value, selected.make || document.getElementById("fMake").value);
     const siteOptions = AMS_DUMMY_SITES.filter(s => s.active).map(s => `<option value="${amsEsc(s.name)}">${amsEsc(s.name)}</option>`).join("");
     document.getElementById("fPurchaseSite").innerHTML = siteOptions;
     document.getElementById("fCurrentSite").innerHTML = siteOptions;
@@ -374,12 +408,12 @@ function amsWireQuickAddPopovers() {
     if (qaTypeSave) qaTypeSave.addEventListener("click", () => {
         const name = document.getElementById("qaTypeName").value.trim();
         const shortform = document.getElementById("qaTypeShort").value.trim().toUpperCase();
+        const category = document.getElementById("fCategory").value;
+        if (!category) { alert("Select a Category first."); return; }
         if (!name || !shortform) { alert("Enter both Asset Type Name and Shortform."); return; }
-        if (AMS_DUMMY_ASSET_TYPES.some(t => t.name.toLowerCase() === name.toLowerCase())) { alert("This Asset Type already exists."); return; }
-        AMS_DUMMY_ASSET_TYPES.push({ name, shortform, active: true }); /* same array Asset Type Master manages */
-        amsDbSaveAsync("assetTypes");
-        amsPopulateAssetDropdowns();
-        document.getElementById("fType").value = name;
+        const added = amsQuickAddAssetType(name, shortform, category);
+        if (!added) { alert("This Asset Type already exists."); return; }
+        amsPopulateAssetDropdowns({ category, type: added, make: "" });
         amsUpdateAssetIdPreview();
         document.getElementById("qaTypeName").value = ""; document.getElementById("qaTypeShort").value = "";
         amsCloseAllQuickAdd();
@@ -390,11 +424,10 @@ function amsWireQuickAddPopovers() {
     if (qaCategorySave) qaCategorySave.addEventListener("click", () => {
         const name = document.getElementById("qaCategoryName").value.trim();
         if (!name) { alert("Enter a Category name."); return; }
-        if (AMS_DUMMY_ASSET_CATEGORIES.some(c => c.name.toLowerCase() === name.toLowerCase())) { alert("This Category already exists."); return; }
-        AMS_DUMMY_ASSET_CATEGORIES.push({ name, active: true });
-        amsDbSaveAsync("assetCategories");
-        document.getElementById("fCategory").innerHTML = AMS_DUMMY_ASSET_CATEGORIES.filter(c => c.active).map(c => `<option value="${amsEsc(c.name)}">${amsEsc(c.name)}</option>`).join("");
-        document.getElementById("fCategory").value = name;
+        const added = amsQuickAddCategory(name, amsPageKind());
+        if (!added) { alert("This Category already exists."); return; }
+        amsPopulateAssetDropdowns({ category: added, type: "", make: "" });
+        amsUpdateAssetIdPreview();
         document.getElementById("qaCategoryName").value = "";
         amsCloseAllQuickAdd();
     });
@@ -403,12 +436,12 @@ function amsWireQuickAddPopovers() {
     const qaMakeSave = document.querySelector('[data-qa-save="make"]');
     if (qaMakeSave) qaMakeSave.addEventListener("click", () => {
         const name = document.getElementById("qaMakeName").value.trim();
+        const assetType = document.getElementById("fType").value;
+        if (!assetType) { alert("Select an Asset Type first."); return; }
         if (!name) { alert("Enter a Make/Brand name."); return; }
-        if (AMS_DUMMY_ASSET_MAKES.some(m => m.name.toLowerCase() === name.toLowerCase())) { alert("This Make already exists."); return; }
-        AMS_DUMMY_ASSET_MAKES.push({ name, active: true }); /* same array Asset Make Master manages */
-        amsDbSaveAsync("assetMakes");
-        amsPopulateAssetDropdowns();
-        document.getElementById("fMake").value = name;
+        const added = amsQuickAddMake(name, assetType);
+        if (!added) { alert("This Make already exists for this Asset Type."); return; }
+        amsFillMakeSelect(document.getElementById("fMake"), assetType, added);
         document.getElementById("qaMakeName").value = "";
         amsCloseAllQuickAdd();
     });
@@ -433,14 +466,15 @@ function amsWireQuickAddPopovers() {
 }
 
 /* =============================================================================
-   10) ACCESSORIES CHECKLIST RENDERER + QUICK-ADD (Assign/Reassign/Replace)
+   10) ACCESSORIES CHECKLIST RENDERER + QUICK-ADD (Assign/Asset Edit/Replace)
    ===========================================================================*/
-function amsRenderAccessoriesChecklist(containerId, assetType) {
+function amsRenderAccessoriesChecklist(containerId, assetType, selected) {
     const options = amsGetAccessoryOptions(assetType);
     const container = document.getElementById(containerId);
     if (!container) return;
+    const selectedSet = new Set((selected || []).map(v => String(v)));
     container.innerHTML = options.length
-        ? options.map((opt, i) => `<label><input type="checkbox" class="acc-check" value="${amsEsc(opt)}" id="${containerId}-${i}"> ${amsEsc(opt)}</label>`).join("")
+        ? options.map((opt, i) => `<label><input type="checkbox" class="acc-check" value="${amsEsc(opt)}" id="${containerId}-${i}"${selectedSet.has(opt) ? " checked" : ""}> ${amsEsc(opt)}</label>`).join("")
         : `<div class="no-accessories">No common accessories defined for this asset type yet - use the + button above to add one</div>`;
 }
 
@@ -561,29 +595,27 @@ function amsOpenEditModal(key) {
     if (!a) return;
     AST_STATE.editingId = key;
     document.getElementById("formModalTitle").textContent = "Edit Asset";
-    amsPopulateAssetDropdowns();
+    amsPopulateAssetDropdowns({ category: a.category || "", type: a.type, make: a.make });
 
     document.getElementById("fAssetId").value = amsBaseDisplayId(a);
-    document.getElementById("fType").value = a.type;
-    document.getElementById("fCategory").value = a.category || "";
-    document.getElementById("fMake").value = a.make;
     document.getElementById("fName").value = a.name || "";
     document.getElementById("fModel").value = a.model || "";
-    document.getElementById("fPurchaseSite").value = a.purchaseSite;
-    document.getElementById("fCurrentSite").value = a.currentSite || a.site;
+    amsSetSelectValue("fPurchaseSite", a.purchaseSite || "");
+    amsSetSelectValue("fCurrentSite", a.currentSite || a.site || "");
     document.getElementById("fSerial").value = a.serialNumber || "";
-    document.getElementById("fPurchaseDate").value = a.purchaseDate || "";
-    document.getElementById("fWarrantyEnd").value = a.warrantyEnd || "";
+    amsSetDateInput("fPurchaseDate", a.purchaseDate);
+    amsSetDateInput("fWarrantyEnd", a.warrantyEnd);
     amsSetVendorSelectValue("fVendor", a.vendor || "");
     document.getElementById("fCost").value = a.purchaseCost || "";
     document.getElementById("fRemarks").value = a.remarks || "";
-    document.getElementById("fStatus").value = a.status;
+    amsSetSelectValue("fStatus", a.status);
     amsUpdateAssetIdPreview();
     amsOpenModal("modalForm");
 }
 
 function amsSubmitAssetForm(e) {
     e.preventDefault();
+    if (typeof amsGuardViewOnlyWrite === "function" && amsGuardViewOnlyWrite()) return;
     const typeShort = amsTypeShort(document.getElementById("fType").value);
     let displayId = document.getElementById("fAssetId").value.trim();
     const isLegacyId = !!displayId; /* any manually-entered ID is treated as legacy/custom format */
@@ -643,7 +675,7 @@ function amsOpenViewModal(key) {
     const a = AST_STATE.assets.find(x => x.id === key);
     if (!a) return;
     AST_STATE.viewKey = key;
-    const showAmsId = document.getElementById("superRootToggle").checked;
+    const showAmsId = (typeof amsIsSupremeRoot === "function" && amsIsSupremeRoot());
     const directEmp = a.assignedTo ? amsGetEmployeeByAmsId(a.assignedTo) : null;
     const subEmp = a.assignedToSubordinate ? amsGetEmployeeByAmsId(a.assignedToSubordinate) : null;
 
@@ -660,8 +692,8 @@ function amsOpenViewModal(key) {
         <div class="detail-row"><span class="detail-label">Issue Date</span><span class="detail-value">${amsFormatDate(a.issueDate) || "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Warranty End</span><span class="detail-value">${amsFormatDate(a.warrantyEnd) || "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${amsEsc(a.status)}</span></div>
-        <div class="detail-row"><span class="detail-label">Assigned To (Direct)</span><span class="detail-value">${directEmp ? amsEsc(directEmp.name) + " (" + amsEsc(directEmp.empId) + ")" : "-"}</span></div>
-        <div class="detail-row"><span class="detail-label">Assigned To (Subordinate)</span><span class="detail-value">${subEmp ? amsEsc(subEmp.name) + " (" + amsEsc(subEmp.empId) + ")" : (a.assignedSubText ? amsEsc(a.assignedSubText) : "-")}</span></div>
+        <div class="detail-row"><span class="detail-label">Assigned To (Direct)</span><span class="detail-value">${directEmp ? amsEsc(directEmp.name) + " (" + amsEsc(amsGetEmployeeDisplayId(directEmp)) + ")" : "-"}</span></div>
+        <div class="detail-row"><span class="detail-label">Assigned To (Subordinate)</span><span class="detail-value">${subEmp ? amsEsc(subEmp.name) + " (" + amsEsc(amsGetEmployeeDisplayId(subEmp)) + ")" : (a.assignedSubText ? amsEsc(a.assignedSubText) : "-")}</span></div>
         <div class="detail-row"><span class="detail-label">Vendor</span><span class="detail-value">${amsEsc(a.vendor) || "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Purchase Cost</span><span class="detail-value">${a.purchaseCost ? formatCurrency(a.purchaseCost) : "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Remarks</span><span class="detail-value">${amsEsc(a.remarks) || "-"}</span></div>
@@ -698,7 +730,7 @@ function amsDownloadAssetView() {
     const subEmp = a.assignedToSubordinate ? amsGetEmployeeByAmsId(a.assignedToSubordinate) : null;
     const rows = [
         ["Field", "Value"],
-        ["AMS Asset ID", a.amsAssetId || "-"],
+        ...((typeof amsIsSupremeRoot === "function" && amsIsSupremeRoot()) ? [["AMS Asset ID", a.amsAssetId || "-"]] : []),
         ["Asset ID (Full)", amsComputeFullId(a)],
         ["Type / Make / Model", `${a.type} - ${a.make} ${a.model || ""}`.trim()],
         ["Category", a.category || "-"],
@@ -710,8 +742,8 @@ function amsDownloadAssetView() {
         ["Issue Date", amsFormatDate(a.issueDate) || "-"],
         ["Warranty End", amsFormatDate(a.warrantyEnd) || "-"],
         ["Status", a.status || "-"],
-        ["Assigned To (Direct)", directEmp ? `${directEmp.name} (${directEmp.empId})` : "-"],
-        ["Assigned To (Subordinate)", subEmp ? `${subEmp.name} (${subEmp.empId})` : (a.assignedSubText || "-")],
+        ["Assigned To (Direct)", directEmp ? `${directEmp.name} (${amsGetEmployeeDisplayId(directEmp)})` : "-"],
+        ["Assigned To (Subordinate)", subEmp ? `${subEmp.name} (${amsGetEmployeeDisplayId(subEmp)})` : (a.assignedSubText || "-")],
         ["Vendor", a.vendor || "-"],
         ["Purchase Cost", a.purchaseCost ? formatCurrency(a.purchaseCost) : "-"],
         ["Remarks", a.remarks || "-"],
@@ -729,10 +761,10 @@ function amsDownloadAssetHistory() {
         amsFormatDate(h.date) || "-",
         amsHistoryEventType(h.action).label,
         h.action,
-        h.empId || "-",
+        amsHistoryEmpDisplayId(h) || "-",
         h.empName || "-",
         h.empDept || "-",
-        h.assetIdFull || "-",
+        h.assetIdFull || amsComputeFullId(a) || "-",
         h.statusLabel || "-",
         h.accessories || "-",
     ]);
@@ -741,7 +773,7 @@ function amsDownloadAssetHistory() {
 }
 
 /* =============================================================================
-   14) ASSIGN / REASSIGN MODAL
+   14) ASSIGN / ASSET EDIT MODAL
    ===========================================================================*/
 function amsPopulateEmpDropdowns() {
     const activeEmps = AMS_STATE_EMPLOYEES_REF().filter(e => e.status === "Active");
@@ -753,19 +785,34 @@ function amsPopulateEmpDropdowns() {
     document.getElementById("assignSubEmp").innerHTML = opts(true);
 }
 
+function amsLastAssignDate(a) {
+    if (!a || !a.history || !a.history.length) return "";
+    for (let i = a.history.length - 1; i >= 0; i--) {
+        const act = String(a.history[i].action || "");
+        if (act.indexOf("Assigned") === 0 || act.indexOf("Reassigned") === 0 || act.indexOf("Assignment updated") === 0) {
+            return a.history[i].date || "";
+        }
+    }
+    return "";
+}
+
 function amsOpenAssignModal(key, mode) {
     const a = AST_STATE.assets.find(x => x.id === key);
     if (!a) return;
     AST_STATE.editingId = key;
     AST_STATE.assignMode = mode;
-    document.getElementById("assignModalTitle").textContent = mode === "reassign" ? "Reassign Asset" : "Assign Asset";
+    document.getElementById("assignModalTitle").textContent = mode === "edit" ? "Edit Asset Assignment" : "Assign Asset";
+    const confirmBtn = document.getElementById("btnConfirmAssign");
+    if (confirmBtn) confirmBtn.textContent = mode === "edit" ? "Save Changes" : "Confirm";
     amsPopulateEmpDropdowns();
-    document.getElementById("assignDirectEmp").value = a.assignedTo || "";
-    document.getElementById("assignSubEmp").value = a.assignedToSubordinate || (a.assignedSubText ? "__other__" : "");
+    amsSetSelectValue("assignDirectEmp", a.assignedTo || "");
+    amsSetSelectValue("assignSubEmp", a.assignedToSubordinate || (a.assignedSubText ? "__other__" : ""));
     document.getElementById("assignSubText").value = a.assignedSubText || "";
     document.getElementById("assignSubText").style.display = a.assignedSubText ? "block" : "none";
-    document.getElementById("assignDate").value = new Date().toISOString().slice(0, 10); /* suggested default - user can pick any date */
-    amsRenderAccessoriesChecklist("assignAccessories", a.type);
+    const dateEl = document.getElementById("assignDate");
+    if (mode === "edit") amsSetDateInput(dateEl, amsLastAssignDate(a) || new Date().toISOString().slice(0, 10));
+    else amsSetDateInput(dateEl, new Date().toISOString().slice(0, 10));
+    amsRenderAccessoriesChecklist("assignAccessories", a.type, mode === "edit" ? (a.accessories || []) : []);
 
     amsOpenModal("modalAssign");
 }
@@ -795,8 +842,6 @@ function amsConfirmAssign() {
     if (!directId) { alert("Select a Direct Employee to assign this asset to."); return; }
 
     const directEmp = amsGetEmployeeByAmsId(directId);
-    const prevHolderId = a.assignedTo;
-    const prevHolder = prevHolderId ? amsGetEmployeeByAmsId(prevHolderId) : null;
     a.assignedTo = directId;
     a.assignedToSubordinate = subId && subId !== "__other__" ? subId : null;
     a.assignedSubText = subText || null;
@@ -807,21 +852,10 @@ function amsConfirmAssign() {
     const accessories = amsGetCheckedAccessories("assignAccessories");
     a.accessories = accessories;
 
-    /* On a REASSIGN the previous holder also gets a record, so the asset's
-       lifecycle (and Asset Distribution) keeps the reassigned-away employee's
-       history instead of silently dropping it. */
-    if (AST_STATE.assignMode === "reassign" && prevHolderId && prevHolderId !== directId) {
-        a.history.push({
-            date: assignDate,
-            action: `Reassigned from ${prevHolder ? prevHolder.name : prevHolderId}`,
-            empId: prevHolderId, empName: prevHolder ? prevHolder.name : "", empDept: prevHolder ? prevHolder.dept : "",
-            assetIdFull: a.id, statusLabel: "Assigned",
-        });
-    }
-
+    const isEdit = AST_STATE.assignMode === "edit";
     a.history.push({
         date: assignDate,
-        action: AST_STATE.assignMode === "reassign" ? "Reassigned" : "Assigned - New",
+        action: isEdit ? "Assignment updated" : "Assigned - New",
         empId: directEmp ? directEmp.empId : "", empName: directEmp ? directEmp.name : "", empDept: directEmp ? directEmp.dept : "",
         assetIdFull: a.id, statusLabel: "Assigned",
         accessories: accessories.length ? accessories.join(", ") : "",
@@ -830,7 +864,7 @@ function amsConfirmAssign() {
     const holderBits = [];
     if (assignedSub) holderBits.push(assignedSub === "__other__" ? subText : (amsGetEmployeeByAmsId(assignedSub) || {}).name || assignedSub);
     const holderNote = holderBits.length ? ` (${holderBits.join(" / ")})` : "";
-    amsNotify(`Asset ${a.id} ${AST_STATE.assignMode === "reassign" ? "reassigned" : "assigned"} to ${directEmp ? directEmp.name : directId}${holderNote}`, "success");
+    amsNotify(`Asset ${a.id} ${isEdit ? "assignment updated for" : "assigned to"} ${directEmp ? directEmp.name : directId}${holderNote}`, "success");
 
     amsCloseModal("modalAssign");
     amsDbSaveAsync("assets");
@@ -950,8 +984,7 @@ function amsOpenReplaceModal(key) {
     AST_STATE.replNewKey = null;
     document.getElementById("replaceOldAssetLabel").textContent = `${amsComputeFullId(old)} (${old.type} - ${old.make} ${old.model || ""})`;
 
-    document.getElementById("replType").innerHTML = AMS_DUMMY_ASSET_TYPES.filter(t => t.active).map(t => `<option value="${amsEsc(t.name)}">${amsEsc(t.name)}</option>`).join("");
-    document.getElementById("replType").value = old.type; /* same type by default - switchable if unavailable */
+    amsFillTypeSelect(document.getElementById("replType"), amsPageKind(), "", old.type);
     document.getElementById("replTypeHint").textContent = "Only In-Store (unassigned) assets of this type are listed below. Change the type to browse other In-Store assets.";
 
     amsPopulateReplaceSource();
@@ -1099,6 +1132,7 @@ function amsSubmitReplaceForm(e) {
 function amsHistoryEventType(action) {
     if (action.indexOf("Transferred") === 0) return { label: "Transfer", cls: "badge-transfer" };
     if (action.indexOf("Reassigned") === 0) return { label: "Reassign", cls: "badge-amber" };
+    if (action === "Assignment updated") return { label: "Asset Edit", cls: "badge-amber" };
     if (action === "Assigned - New") return { label: "Assign", cls: "badge-green" };
     if (action === "Returned") return { label: "Return", cls: "badge-grey" };
     if (action.indexOf("Replaced by") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
@@ -1118,10 +1152,10 @@ function amsOpenHistoryModal(key) {
                 <td class="mono-cell">${amsFormatDate(h.date)}</td>
                 <td><span class="badge ${evt.cls}">${evt.label}</span></td>
                 <td>${amsEsc(h.action)}${h.note ? `<div class="form-hint" style="font-size:12px;margin-top:2px;">${amsEsc(h.note)}</div>` : ""}</td>
-                <td class="mono-cell">${amsEsc(h.empId) || "-"}</td>
+                <td class="mono-cell">${amsEsc(amsHistoryEmpDisplayId(h)) || "-"}</td>
                 <td>${amsEsc(h.empName) || "-"}</td>
                 <td>${amsEsc(h.empDept) || "-"}</td>
-                <td class="mono-cell">${amsEsc(h.assetIdFull)}</td>
+                <td class="mono-cell">${amsEsc(h.assetIdFull || amsComputeFullId(a))}</td>
                 <td>${amsEsc(h.statusLabel)}</td>
                 <td>${amsEsc(h.accessories) || "-"}</td>
             </tr>`;
@@ -1151,7 +1185,15 @@ function amsSubordinateAssetsForEmpDetailed(empId) {
     const directReports = AMS_STATE_EMPLOYEES_REF().filter(e => e.reportsTo === empId);
     let list = [];
     directReports.forEach(r => {
-        amsOwnedAssetsForEmp(r.empId).forEach(a => list.push({ ...a, subName: r.name, subEmpId: r.empId }));
+        amsOwnedAssetsForEmp(r.empId).forEach(a => {
+            /* Only assets the subordinate PERSONALLY holds. Skip ones they are
+               merely custodian of (real user is a deeper subordinate/free text),
+               so an asset does not cascade onto every manager up the chain. */
+            if (amsAssetIsDeptOrSub(a)) return;
+            list.push({
+                ...a, subName: r.name, subEmpId: amsGetEmployeeDisplayId(r),
+            });
+        });
     });
     return list;
 }
@@ -1220,7 +1262,12 @@ function amsGenerateAssetIssueFormPrint(key, extraRemarks) {
     const splitOwned = amsSplitDirectVsSubordinateAssets(owned);
     const directOwned = splitOwned.direct;
     const subOwned = splitOwned.subordinate;
-    const assignmentType = amsAssignmentTypeLabel(directOwned.length, subOwned.length + subAssets.length);
+    const mobileSimPreview = typeof amsBuildPrintMobileSimHtml === "function"
+        ? amsBuildPrintMobileSimHtml(emp.amsId || emp.empId, { withCondition: true })
+        : { html: "", mobileDirect: 0, mobileTeam: 0, simDirect: 0, simTeam: 0 };
+    const assignmentType = amsAssignmentTypeLabel(
+        directOwned.length + mobileSimPreview.mobileDirect + mobileSimPreview.simDirect,
+        subOwned.length + subAssets.length + mobileSimPreview.mobileTeam + mobileSimPreview.simTeam);
 
     const title = "Asset Issue Form";
     const formNo = amsGenerateAssetFormNo();
@@ -1270,25 +1317,26 @@ function amsGenerateAssetIssueFormPrint(key, extraRemarks) {
             </tbody>
         </table>`;
 
+    const accessoryItems = (typeof amsPrintDirectHoldingsForAccessories === "function")
+        ? amsPrintDirectHoldingsForAccessories(emp.amsId || emp.empId, directOwned)
+        : directOwned;
     const accessoriesHtml = (typeof amsBuildPrintAccessoriesHtml === "function")
-        ? amsBuildPrintAccessoriesHtml(directOwned)
-        : `<div class="pf-section-bar">Accessories / Items Included</div>
-        <div class="pf-checklist-grid">
-            <label class="pf-check-block"><input type="checkbox" disabled> Power Adaptor / Charger</label>
-            <label class="pf-check-block"><input type="checkbox" disabled> Carrying Bag / Case</label>
-            <label class="pf-check-block"><input type="checkbox" disabled> Mouse / Keyboard (if applicable)</label>
-            <label class="pf-check-block"><input type="checkbox" disabled> Original Box / Documentation</label>
-            <label class="pf-check-block" style="grid-column:1 / -1;">Other: ________________________________</label>
-        </div>`;
+        ? amsBuildPrintAccessoriesHtml(accessoryItems)
+        : "";
+
+    const mobileSimPrint = mobileSimPreview;
 
     const subRows = subAssets.map(sa => ({
         id: amsPrintAssetId(sa), type: sa.type, makeModel: sa.makeModel,
         site: sa.currentSite || sa.site, holder: sa.subName, holderId: sa.subEmpId,
     }));
     subOwned.forEach(oa => {
+        const holderEmp = oa.assignedToSubordinate ? amsGetEmployeeByAmsId(oa.assignedToSubordinate) : null;
         subRows.push({
             id: amsPrintAssetId(oa), type: oa.type, makeModel: oa.makeModel,
-            site: oa.currentSite || oa.site, holder: amsAssetHolderLabel(oa), holderId: "",
+            site: oa.currentSite || oa.site,
+            holder: holderEmp ? holderEmp.name : (oa.assignedSubText || amsAssetHolderLabel(oa)),
+            holderId: holderEmp ? amsGetEmployeeDisplayId(holderEmp) : "",
         });
     });
     const subordinateHtml = subRows.length ? `
@@ -1318,6 +1366,7 @@ function amsGenerateAssetIssueFormPrint(key, extraRemarks) {
 
             ${accessoriesHtml}
             ${subordinateHtml}
+            ${mobileSimPrint.html}
 
             <div class="pf-section-bar">Remarks / Notes</div>
             <div class="pf-notes-box">
@@ -1348,7 +1397,7 @@ function amsGenerateAssetIssueFormPrint(key, extraRemarks) {
 
             <div class="pf-footer">
                 <span>AMS v4 - Generated electronically</span>
-                <span>Internal Ref: ${formNo} &middot; ${directOwned.length} asset(s) issued &middot; ${directOwned.length} direct, ${subOwned.length + subAssets.length} team</span>
+                <span>Internal Ref: ${formNo} &middot; ${directOwned.length} asset(s) issued &middot; ${directOwned.length} direct, ${subOwned.length + subAssets.length} team${mobileSimPrint.mobileDirect || mobileSimPrint.mobileTeam ? ` &middot; ${mobileSimPrint.mobileDirect} mobile(s), ${mobileSimPrint.mobileTeam} team` : ""}${mobileSimPrint.simDirect || mobileSimPrint.simTeam ? ` &middot; ${mobileSimPrint.simDirect} SIM(s), ${mobileSimPrint.simTeam} team` : ""}</span>
             </div>
         </div>
     `;
@@ -1377,7 +1426,10 @@ const AST_IMPORT_HEADERS = [
 ];
 
 function amsExportAssets() {
-    const rows = AST_STATE.assets.map(a => [
+    const source = typeof amsFilterRows === "function"
+        ? amsFilterRows("assetTable", amsToolbarFilteredAssets(), amsAssetTableGetters())
+        : amsToolbarFilteredAssets();
+    const rows = source.map(a => [
         amsBaseDisplayId(a), a.amsAssetId, a.type, a.category || "", a.make, a.model || "", a.name || "", a.serialNumber || "",
         a.purchaseSite, a.currentSite || a.site, amsFormatDate(a.purchaseDate), amsFormatDate(a.warrantyEnd), a.status,
         a.assignedTo || "", a.assignedToSubordinate || "", a.vendor || "", a.purchaseCost || "", a.remarks || "",
@@ -1387,28 +1439,21 @@ function amsExportAssets() {
 }
 
 function amsDownloadAssetTemplate() {
-    if (typeof XLSX === "undefined") {
-        alert("Excel export library not loaded. Check js/vendor/xlsx.full.min.js is present.");
-        return;
-    }
     const sample = [
         "LT00099", "Laptop", "IT Hardware", "Dell", "Latitude 5430", "", "SN-EXAMPLE-001",
         "Mumbai HO", "Mumbai HO", "13-07-2026", "13-07-2028", "In Store",
         "", "", "Dell India Pvt Ltd", "65000", "Example row - delete before importing",
     ];
-    const wb = XLSX.utils.book_new();
-    const instr = XLSX.utils.aoa_to_sheet([
-        ["Asset Master Import Template - Instructions"],
-        ["Fields marked with * are required."],
-        ["AMS Asset ID and Full Asset ID are always auto-generated - do not add them."],
-        ["displayId blank = auto-generated, or type an existing legacy ID."],
-        ["Dates use DD-MM-YYYY format."],
+    amsWriteWorkbook("Asset_Master_import_template.xlsx", [
+        { name: "Instructions", cols: [{ wch: 90 }], aoa: [
+            ["Asset Master Import Template - Instructions"],
+            ["Fields marked with * are required."],
+            ["AMS Asset ID and Full Asset ID are always auto-generated - do not add them."],
+            ["displayId blank = auto-generated, or type an existing legacy ID."],
+            ["Dates use DD-MM-YYYY format."],
+        ] },
+        { name: "Template", aoa: [AST_IMPORT_HEADERS, sample] },
     ]);
-    instr["!cols"] = [{ wch: 90 }];
-    XLSX.utils.book_append_sheet(wb, instr, "Instructions");
-    const tpl = XLSX.utils.aoa_to_sheet([AST_IMPORT_HEADERS, sample]);
-    XLSX.utils.book_append_sheet(wb, tpl, "Template");
-    XLSX.writeFile(wb, "Asset_Master_import_template.xlsx");
 }
 
 function amsShowImportSummary(results) {
@@ -1431,6 +1476,8 @@ function amsImportAssetsFile(file) {
         const results = [];
         const seenDisplayIds = new Set(); /* within-file duplicate detection */
 
+        if (typeof amsDbSuspendSaves === "function") amsDbSuspendSaves();
+        try {
         for (let i = 1; i < rows.length; i++) {
             const raw = rows[i];
             if (!raw.length || raw.every(c => !c)) continue;
@@ -1440,9 +1487,10 @@ function amsImportAssetsFile(file) {
             const record = obj.displayId || obj.type || "(unnamed)";
 
             /* ---- Reference validation (same lookup tables as the Add form) ---- */
-            const typeValid = obj.type && AMS_DUMMY_ASSET_TYPES.some(t => t.name === obj.type);
+            const typeValid = obj.type && amsTypeBelongsToPage(obj.type, amsPageKind())
+                && AMS_DUMMY_ASSET_TYPES.some(t => t.name === obj.type && (!obj.category || t.category === obj.category));
             const siteValid = obj.currentSite && AMS_DUMMY_SITES.some(s => s.name === obj.currentSite);
-            const categoryValid = obj.category && AMS_DUMMY_ASSET_CATEGORIES.some(c => c.name === obj.category);
+            const categoryValid = obj.category && amsCategoryMatchesPage(obj.category, amsPageKind());
             if (!typeValid || !siteValid || !categoryValid) {
                 const bad = [];
                 if (!typeValid) bad.push(`Type "${obj.type}" not in Asset Type Master`);
@@ -1479,18 +1527,27 @@ function amsImportAssetsFile(file) {
                 results.push({ row: line, record, result: "updated", reason: "Existing asset updated" });
             } else {
                 const typeShort = amsTypeShort(obj.type);
-                const displayId = obj.displayId || amsGenerateDisplayId(typeShort);
                 const asset = {
-                    amsAssetId: amsGenerateAmsAssetId(typeShort), displayId, isLegacyId: !!obj.displayId, id: displayId,
+                    amsAssetId: "", displayId: "", isLegacyId: !!obj.displayId, id: "",
                     type: obj.type, category: obj.category || "", make: obj.make, model: obj.model || "", name: obj.name || "", serialNumber: obj.serialNumber || "",
                     purchaseSite: obj.purchaseSite || obj.currentSite, currentSite: obj.currentSite, site: obj.currentSite,
                     purchaseDate, warrantyEnd, status, dept: "", assignedTo: null, assignedToSubordinate: null,
                     vendor: obj.vendor || "", purchaseCost: obj.purchaseCost || "", remarks: obj.remarks || "",
-                    history: [{ date: new Date().toISOString().slice(0, 10), action: "Added to Inventory (Import)", empId: "", empName: "", empDept: "", assetIdFull: displayId, statusLabel: status }],
+                    history: [],
                 };
                 AST_STATE.assets.push(asset);
+                /* Generate the ID AFTER the push so a max+1 scan sees this row:
+                   two new assets in the same import then get distinct IDs instead
+                   of colliding on the server's record_key (409 -> nothing saves). */
+                asset.displayId = obj.displayId || amsGenerateDisplayId(typeShort);
+                asset.id = asset.displayId;
+                asset.amsAssetId = amsGenerateAmsAssetId(typeShort);
+                asset.history = [{ date: new Date().toISOString().slice(0, 10), action: "Added to Inventory (Import)", empId: "", empName: "", empDept: "", assetIdFull: asset.displayId, statusLabel: status }];
                 results.push({ row: line, record, result: "added", reason: "New asset added" });
             }
+        }
+        } finally {
+            if (typeof amsDbResumeSaves === "function") amsDbResumeSaves();
         }
 
         renderAssetTable();
@@ -1529,8 +1586,12 @@ async function initAssets() {
 
     /* Toolbar */
     document.getElementById("searchBox").addEventListener("input", renderAssetTable);
-    document.getElementById("statusFilter").addEventListener("change", renderAssetTable);
-    document.getElementById("superRootToggle").addEventListener("change", renderAssetTable);
+    ["siteFilter", "statusFilter"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("change", renderAssetTable);
+    });
+    const astClear = document.getElementById("btnClearFilters");
+    if (astClear) astClear.addEventListener("click", () => amsFilterClearAndRender("assetTable"));
 
     document.getElementById("btnAddAsset").addEventListener("click", amsOpenAddModal);
     document.getElementById("btnAssetExport").addEventListener("click", amsExportAssets);
@@ -1550,10 +1611,18 @@ async function initAssets() {
     amsWireAccessoryAndDeptQuickAdds();
 
     /* Add/Edit form */
-    document.getElementById("fType").addEventListener("change", amsUpdateAssetIdPreview);
+    document.getElementById("fCategory").addEventListener("change", () => {
+        amsFillTypeSelect(document.getElementById("fType"), amsPageKind(), document.getElementById("fCategory").value, "");
+        amsFillMakeSelect(document.getElementById("fMake"), document.getElementById("fType").value, "");
+        amsUpdateAssetIdPreview();
+    });
+    document.getElementById("fType").addEventListener("change", () => {
+        amsFillMakeSelect(document.getElementById("fMake"), document.getElementById("fType").value, "");
+        amsUpdateAssetIdPreview();
+    });
     document.getElementById("assetForm").addEventListener("submit", amsSubmitAssetForm);
 
-    /* Assign/Reassign */
+    /* Assign / Asset Edit */
     document.getElementById("btnConfirmAssign").addEventListener("click", amsConfirmAssign);
     amsWireAssignOtherToggles();
 
