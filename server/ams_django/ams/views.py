@@ -390,15 +390,32 @@ def backup(request):
         db = get_db()
         result = db.backup_database(str(settings.FRONTEND_ROOT))
         return JsonResponse(result)
-    except pyodbc.Error as ex:
-        return JsonResponse({"error": "SQL backup failed. " + str(ex)}, status=500)
-    except OSError as ex:
-        return JsonResponse({"error": "SQL backup failed. " + str(ex)}, status=500)
-    except Exception as ex:
-        return JsonResponse({"error": "SQL backup failed. " + str(ex)}, status=500)
+    except Exception as ex:  # noqa: BLE001 - never echo SQL/server details
+        logger.error("SQL backup failed: %s", ex)
+        return JsonResponse(
+            {"error": "SQL backup failed. Check the API logs for details."}, status=500
+        )
 
 
 # ---- frontend serving (same-origin, mirrors .NET UseStaticFiles) -------------
+
+# Mirror the .NET static-file guard: never expose backend sources, SQL scripts,
+# git metadata, dotfiles, or database backups through the frontend catch-all.
+# appsettings.json (inside server/) holds the DB connection and may hold the JWT
+# key, and SQL-DB-Backup/*.bak are full database dumps.
+_BLOCKED_TOP_LEVEL = {"server", "database", ".git", "sql-db-backup"}
+
+
+def _is_blocked_path(rel):
+    normalized = rel.replace("\\", "/").lstrip("/")
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if not parts:
+        return False
+    if parts[0].lower() in _BLOCKED_TOP_LEVEL:
+        return True
+    if normalized.lower().endswith(".bak"):
+        return True
+    return any(part.startswith(".") for part in parts)
 
 
 def _safe_path(rel):
@@ -410,6 +427,8 @@ def _safe_path(rel):
 
 
 def _serve_file(request, rel):
+    if _is_blocked_path(rel):
+        raise Http404
     path = _safe_path(rel)
     if path is None or not os.path.isfile(path):
         raise Http404

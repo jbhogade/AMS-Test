@@ -1,5 +1,35 @@
 # AMS-Test change log
 
+## 2026-12-08 — Argon2id password hashing
+
+New passwords in **both** backends (ASP.NET API and Django) are hashed with
+**Argon2id** (64 MiB memory, 3 passes, 2 lanes) instead of PBKDF2-SHA256.
+Hashes are stored as a PHC string in `ams_users.password_hash`:
+`$argon2id$v=19$m=65536,t=3,p=2$<salt>$<digest>` (base64, no padding). The
+`password_salt` column still holds the 32-char hex salt for schema/seed
+compatibility.
+
+- Byte-compatible across .NET (`Konscious.Security.Cryptography.Argon2`
+  1.3.1) and Python (`argon2-cffi` 25.1.0); verified with a shared test
+  vector.
+- **Legacy PBKDF2-SHA256 rows still verify** (100 000 iterations, 32-byte
+  digest, upper-case hex), so existing logins keep working without a reset.
+- Seed-account detection now recognises Argon2 hashes, so a real seeded
+  password is not overwritten on every restart.
+- `ams_django/requirements.txt` adds `argon2-cffi`; the API csproj adds the
+  Argon2 package.
+
+Security hardening in the same pass:
+
+- Django's frontend file view now blocks `/server`, `/database`, `.git`,
+  dotfiles and `SQL-DB-Backup`/`*.bak`, matching the .NET static-file guard.
+  Previously `GET /server/AMS.API/appsettings.json`, `/server/ams_django/.env`
+  and database backups were downloadable same-origin.
+- Both `.NET` and Django guards now block any dotfile segment (not just a
+  leading one) and the backup folder.
+- Django `/api/backup` no longer echoes SQL/exception text to the client; it
+  logs details server-side and returns the same generic message as .NET.
+
 ## 2026-11-15 — Graphite Teal appearance and split login
 
 Default Theme is **Graphite Teal**. Nine palettes (graphite, midnight,
