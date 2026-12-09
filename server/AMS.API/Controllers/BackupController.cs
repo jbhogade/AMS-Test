@@ -34,6 +34,9 @@ public class BackupController : ControllerBase
         try
         {
             var result = await _db.BackupDatabaseAsync(projectRoot);
+            var username = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            await _db.LogSecurityEventAsync("backup", username, username, "sql backup", ip);
             return Ok(result);
         }
         catch (SqlException ex)

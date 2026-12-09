@@ -507,6 +507,9 @@ def backup(request):
     try:
         db = get_db()
         result = db.backup_database(str(settings.FRONTEND_ROOT))
+        db.log_security_event(
+            "backup", request.username, request.username, "sql backup", _client_ip(request)
+        )
         return JsonResponse(result)
     except Exception as ex:  # noqa: BLE001 - never echo SQL/server details
         logger.error("SQL backup failed: %s", ex)
