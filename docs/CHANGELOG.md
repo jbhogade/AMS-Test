@@ -334,11 +334,11 @@ steps include migrate. Hard-refresh (Ctrl+F5).
 ## 2026-12-10 — SQL database backup enabled
 
 The SQL Database Backup tab is now visible to Super Root and Supreme Root
-in System Administrator Master. A backup writes to the SQL Server default
-backup folder, then copies the finished `.bak` into `SQL-DB-Backup` as
-`AMS-Test-<date-time>.bak`. If the copy into `SQL-DB-Backup` fails, the
-request returns an error naming the SQL path instead of a silent success.
-Restart the API and hard-refresh (Ctrl+F5).
+in System Administrator Master. SQL Server writes the `.bak` straight into
+`SQL-DB-Backup` as `AMS-Test-<date-time>.bak`; the API grants the SQL
+service account temporary write access to that folder for the backup and
+revokes it afterwards, so no Program Files read is needed. Restart the API
+and hard-refresh (Ctrl+F5).
 
 ## 2026-09-19 — SQL database backup (Super Root / Supreme Root)
 
