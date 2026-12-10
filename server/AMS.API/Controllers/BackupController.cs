@@ -39,6 +39,11 @@ public class BackupController : ControllerBase
             await _db.LogSecurityEventAsync("backup", username, username, "sql backup", ip);
             return Ok(result);
         }
+        catch (InvalidOperationException ex)
+        {
+            _log.LogError(ex, "SQL backup copy failed.");
+            return StatusCode(500, new { error = ex.Message });
+        }
         catch (SqlException ex)
         {
             _log.LogError(ex, "SQL backup failed.");

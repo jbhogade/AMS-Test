@@ -331,6 +331,15 @@ Django `DATABASES.OPTIONS` includes `extra_params: TrustServerCertificate=yes`
 so `python manage.py migrate` works with ODBC Driver 18. README Django
 steps include migrate. Hard-refresh (Ctrl+F5).
 
+## 2026-12-10 — SQL database backup enabled
+
+The SQL Database Backup tab is now visible to Super Root and Supreme Root
+in System Administrator Master. A backup writes to the SQL Server default
+backup folder, then copies the finished `.bak` into `SQL-DB-Backup` as
+`AMS-Test-<date-time>.bak`. If the copy into `SQL-DB-Backup` fails, the
+request returns an error naming the SQL path instead of a silent success.
+Restart the API and hard-refresh (Ctrl+F5).
+
 ## 2026-09-19 — SQL database backup (Super Root / Supreme Root)
 
 SQL Database Backup stays in the codebase for a later host-folder copy

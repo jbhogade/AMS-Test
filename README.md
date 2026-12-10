@@ -250,7 +250,7 @@ someone signs in.
 - [x] Themed date picker (viewport-fixed glass calendar for every `input type="date"`)
 - [x] Actions menus under glass (card blur via `::before` so `position:fixed` stays on the viewport)
 - [x] Auto IDs = `max + 1`; import date parse (`amsParseDMY`); For Reference = direct subordinates only
-- [ ] SQL database backup (kept in code, hidden for now) - host cannot copy `.bak` from SQL Server Backup into `SQL-DB-Backup`
+- [x] SQL database backup (Super Root / Supreme Root) - backs up to the SQL Server default folder, then copies the `.bak` into `SQL-DB-Backup`
 
 ## Code Comments Convention
 

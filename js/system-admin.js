@@ -68,16 +68,14 @@ async function initSystemAdmin() {
     });
 
     /* Hide tabs the signed-in user cannot use. Role floors still apply
-        (Access Rights / Role Access = Supreme Root only, Log = Super Root+).
-        SQL Database Backup is kept in code but hidden until copy-to
-        SQL-DB-Backup works on the host. */
+        (Access Rights / Role Access = Supreme Root only, Log = Super Root+,
+        SQL Database Backup = Super Root+). */
     let firstVisible = null;
     document.querySelectorAll(".admin-tab").forEach(btn => {
         const key = btn.getAttribute("data-admin-tab");
-        let allowed = (typeof amsUserCanAccessPage === "function")
+        const allowed = (typeof amsUserCanAccessPage === "function")
             ? amsUserCanAccessPage(key)
             : true;
-        if (key === "sqlBackup") allowed = false;
         btn.style.display = allowed ? "" : "none";
         if (allowed && !firstVisible) firstVisible = key;
     });
