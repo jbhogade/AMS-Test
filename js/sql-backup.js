@@ -6,7 +6,8 @@
 #------------------------------------------------------------------------------*/
 
 function amsApplySqlBackupGate() {
-    const allowed = false;
+    const role = (typeof amsGetViewingAsRole === "function") ? amsGetViewingAsRole() : "Standard User";
+    const allowed = role === "Super Root" || role === "Supreme Root";
     const denied = document.getElementById("accessDeniedCard");
     const content = document.getElementById("sqlBackupContent");
     if (denied) denied.style.display = allowed ? "none" : "block";

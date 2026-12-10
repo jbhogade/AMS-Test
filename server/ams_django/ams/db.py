@@ -1895,25 +1895,22 @@ class AmsDb:
         note = "" if compressed else (
             "SQL Server does not support compressed backups on this edition; the file is uncompressed."
         )
-        path = dest_path
         try:
             import shutil
             shutil.copy2(sql_file, dest_path)
         except OSError as copy_ex:
-            path = sql_file
-            copy_note = (
-                "Backup completed on SQL Server, but it could not be copied into SQL-DB-Backup. "
+            raise OSError(
+                "SQL backup succeeded, but it could not be copied into SQL-DB-Backup. "
                 + str(copy_ex)
                 + " File is at: "
                 + sql_file
-            )
-            note = copy_note if not note else note + " " + copy_note
-        bytes_len = os.path.getsize(path) if os.path.isfile(path) else 0
+            ) from copy_ex
+        bytes_len = os.path.getsize(dest_path) if os.path.isfile(dest_path) else 0
         return {
             "ok": True,
             "fileName": file_name,
             "folder": "SQL-DB-Backup",
-            "path": path,
+            "path": dest_path,
             "sqlPath": sql_file,
             "bytes": bytes_len,
             "compressed": compressed,
