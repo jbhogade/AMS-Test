@@ -36,8 +36,8 @@ Make record.
 
 ## Constraints
 
-- Do not change database connectivity for ASP.NET Core (`server/AMS.API`)
-  or Django (`server/ams_django`).
+- Do not change database connectivity for the Django backend
+  (`server/ams_django`).
 - Keep existing comment-block conventions and theme-variable CSS.
 - Do not implement UI/UX polish, Run-anywhere, Architecture, or Security
   in this slice.
@@ -59,8 +59,7 @@ pages/assets.html             (only if Replace Make markup needs wiring;
 pages/mobiles.html            same
 database/AMS-TEST.sql         CREATE + ALTER make_code / asset_type;
                               index IX_ams_asset_makes_asset_type
-server/AMS.API/Data/AmsDb.cs  same schema + TableDef KeyField makeCode
-server/ams_django/ams/db.py   same
+server/ams_django/ams/db.py   same schema + TableDef KeyField makeCode
 server/ams_django/ams/tests/test_engine.py
                               assert promoted make columns
 ```
@@ -157,8 +156,7 @@ ALTER TABLE dbo.ams_asset_makes ADD asset_type NVARCHAR(200) NULL;
 IX_ams_asset_makes_asset_type ON dbo.ams_asset_makes(asset_type)
 ```
 
-Apply in `database/AMS-TEST.sql`, `server/AMS.API/Data/AmsDb.cs`, and
-`server/ams_django/ams/db.py`.
+Apply in `database/AMS-TEST.sql` and `server/ams_django/ams/db.py`.
 
 **TableDef** (`assetMakes` / `ams_asset_makes`):
 

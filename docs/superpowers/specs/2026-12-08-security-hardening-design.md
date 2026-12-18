@@ -5,11 +5,9 @@ Date: 2026-12-08
 ## Goal
 
 Close the security findings from the backend review without breaking the
-existing single-page application or the two interchangeable backends
-(`server/AMS.API` and `server/ams_django`).
+existing single-page application or the Django backend (`server/ams_django`).
 
-Both backends must keep identical behavior: same status codes, payloads,
-role gates and error messages.
+Behavior: consistent status codes, payloads, role gates and error messages.
 
 ## 1. Server-side RBAC on collection writes
 
@@ -74,7 +72,6 @@ Always sent (when the endpoint has not set its own value):
 
 Only when `AMS_FORCE_HTTPS=1`:
 
-- .NET: `UseHsts()` and `UseHttpsRedirection()`.
 - Django: `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS=31536000`,
   `SECURE_HSTS_INCLUDE_SUBDOMAINS`, secure cookie flags.
 
@@ -96,13 +93,11 @@ JWT includes a `token_version` claim. Authentication looks up the user,
 requires the account to be active, and requires the claim to equal the stored
 version; otherwise `401`.
 
-`token_version` is bumped on password change and on logout. Admin resets
-invalidate the target's sessions. A self password change returns a fresh token
-so the current session continues.
-
-`POST /api/auth/logout` (authenticated) bumps the version, writes a `logout`
-audit row and returns `{"ok":true}`. The client calls it best-effort before
-clearing the local session.
+`token_version` is bumped on password change and on admin reset. Per-token
+logout revokes only that session's `jti` in `dbo.ams_user_sessions`.
+`POST /api/auth/logout` (authenticated) revokes the caller's session, writes a
+`logout` audit row and returns `{"ok":true}`. The client calls it best-effort
+before clearing the local session.
 
 Logged events: `login_success`, `login_failure`, `login_locked`, `logout`,
 `password_change`, `user_create`, `user_update`, `user_delete`, `backup`.
@@ -113,7 +108,5 @@ logged.
 
 - Django unit tests for password policy, role tiers, throttle, security
   headers and token-version validation.
-- .NET Release build.
 - `node --check` on modified JavaScript.
-- Behavior parity check between the two backends, then the same port to
-  AMS-v4-0.
+- Ported to AMS-v4-0.

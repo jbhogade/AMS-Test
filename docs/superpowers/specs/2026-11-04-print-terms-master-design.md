@@ -30,7 +30,7 @@ Asset Issue Form (5), Asset Handover Form (4), Mobile Issue Form (5), SIM Card I
 
 ## Schema
 
-New table `dbo.ams_print_terms`, created by API bootstrap (C# `AmsDb` + Django `db.py`) and mirrored in `database/AMS-TEST.sql`.
+New table `dbo.ams_print_terms`, created by Django bootstrap (`db.py`) and mirrored in `database/AMS-TEST.sql`.
 
 Columns (JSON field names in parentheses):
 
@@ -41,9 +41,9 @@ Columns (JSON field names in parentheses):
 - `active` BIT (`active`)
 - `data_json` (same JSON document pattern as other masters)
 
-Register `printTerms` on `AMS_COLLECTIONS`, C# `AllowedKeys`, Django table defs / expected keys, and any collection-key tests.
+Register `printTerms` on `AMS_COLLECTIONS`, Django table defs / expected keys, and any collection-key tests.
 
-Restart the AMS API so bootstrap applies. Do not run SQL by hand unless the API cannot CREATE/ALTER.
+Restart the Django backend so bootstrap applies. Do not run SQL by hand unless it cannot CREATE/ALTER.
 
 ## UI
 

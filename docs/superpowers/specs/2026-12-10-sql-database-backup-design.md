@@ -5,8 +5,8 @@ Date: 2026-12-10
 ## Goal
 
 Enable the SQL Database Backup option that already exists in code but is
-deliberately hidden, and port it to AMS-v4-0 so both repositories and both
-backends (`server/AMS.API` and `server/ams_django`) behave identically.
+deliberately hidden, and port it to AMS-v4-0 so both repositories and the
+Django backend (`server/ams_django`) behave identically.
 
 The feature lets a Super Root or Supreme Root take a full SQL Server backup. The
 backup is written first to SQL Server's default backup folder, then copied
@@ -23,16 +23,14 @@ makes the two-step flow explicit and reliable.
 
 Current state:
 
-- AMS-Test: page (`pages/sql-backup.html`), script (`js/sql-backup.js`), .NET
-  controller (`server/AMS.API/Controllers/BackupController.cs`) and Django view
-  (`views.backup` + `api/backup` route) all exist. The feature is hidden in
+- AMS-Test: page (`pages/sql-backup.html`), script (`js/sql-backup.js`) and
+  Django view (`views.backup` + `api/backup` route) all exist. The feature is hidden in
   three places: `js/sql-backup.js` hardcodes `const allowed = false;`,
   `js/system-admin.js` forces the `sqlBackup` tab hidden, and
   `js/dummy-data.js` forces page access to `none`.
-- AMS-v4-0: only `AmsDb.BackupDatabaseAsync` / `EnsureBackupFolder` /
-  `GetSqlBackupDirectoryAsync` exist on the .NET side. There is no page, no
-  script, no .NET controller, no Django `backup_database`, no Django view and no
-  route. The CSS classes (`.sql-backup-progress*`) already exist.
+- AMS-v4-0: there is no page, no script, no Django `backup_database`, no
+  Django view and no route. The CSS classes (`.sql-backup-progress*`) already
+  exist.
 
 ## Behavior
 
@@ -58,7 +56,7 @@ Current state:
 4. On success, write the `backup` security-log event and return the result.
 
 Filename prefix is repository-specific: `AMS-Test-` in AMS-Test, `AMS-v4-0-` in
-AMS-v4-0 (matches the existing `BackupDatabaseAsync` in each repo).
+AMS-v4-0.
 
 ### Copy-failure behavior
 
@@ -107,9 +105,8 @@ unavailable.
 - `pages/system-admin.html`: drop `style="display:none;"` from the tab button.
 - `js/sql-backup.js`: replace `const allowed = false;` with the role check
   (`Super Root` / `Supreme Root`).
-- `server/AMS.API/Data/AmsDb.cs`: change copy-failure to throw (500) instead of
+- `server/ams_django/ams/db.py`: copy-failure throws (500) instead of
   returning success with a note.
-- `server/ams_django/ams/db.py`: same copy-failure change.
 - `README.md`, `docs/CHANGELOG.md`: remove the "hidden/deferred" notes and
   document the enabled feature.
 
@@ -117,9 +114,6 @@ unavailable.
 
 - `pages/sql-backup.html`, `js/sql-backup.js`: copy from AMS-Test, prefix
   `AMS-v4-0-`.
-- `server/AMS.API/Controllers/BackupController.cs`: new controller (mirror
-  AMS-Test).
-- `server/AMS.API/Data/AmsDb.cs`: copy-failure change (methods already exist).
 - `server/ams_django/ams/db.py`: add `from datetime import datetime`,
   `ensure_backup_folder`, `backup_database`, `_sql_backup_directory`.
 - `server/ams_django/ams/views.py`: add `backup` view.
@@ -131,10 +125,7 @@ unavailable.
 
 - Django unit tests: role gate (`403` for non-root, `405` for non-POST), success
   path with a mocked DB, and copy-failure returning `500`.
-- .NET: `dotnet build server/AMS.API/AMS.API.csproj -c Release` with 0 warnings
-  and 0 errors.
 - `node --check js/*.js` in both repos.
-- Parity diff of the two backends' backup code and messages.
 
 ## Non-goals
 

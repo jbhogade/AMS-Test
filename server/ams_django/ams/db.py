@@ -1,8 +1,6 @@
-"""Raw-SQL engine for AMS-Test — a faithful Python port of
-server/AMS.API/Data/AmsDb.cs. Schema DDL, the collection registry, wholesale
+"""Raw-SQL engine for AMS-Test. Schema DDL, the collection registry, wholesale
 replace preserving row_id order, duplicate-key detection, seed users/lookups
-and legacy migration all behave identically to the .NET version, so the Django
-backend and the .NET API can share the same SQL Server database.
+and legacy migration all run against the SQL Server database.
 """
 
 import hashlib
@@ -85,8 +83,7 @@ END
 """
 
 # ---------------------------------------------------------------------------
-# Idempotent DDL (verbatim from AmsDb.cs SchemaTablesSql / SchemaIndexesSql /
-# the EnsureSchemaAsync ALTER guards)
+# Idempotent DDL (tables, indexes and the EnsureSchemaAsync ALTER guards)
 # ---------------------------------------------------------------------------
 
 SCHEMA_TABLES_SQL = """
@@ -1433,7 +1430,7 @@ class AmsDb:
         cur = conn.cursor()
         cur.execute(sql, params or [])
 
-    # ---- init (mirrors InitializeAsync) -------------------------------------
+    # ---- init ---------------------------------------------------------------
     def initialize(self):
         self.ensure_database_exists()
         self.ensure_schema()
@@ -1562,8 +1559,7 @@ class AmsDb:
     # ---- collections ---------------------------------------------------------
     def get_collections_version(self):
         """Row count + newest updated_at per table, hashed into an ETag so the
-        bulk endpoint can answer 304 Not Modified (twin of
-        AmsDb.GetCollectionsVersionAsync)."""
+        bulk endpoint can answer 304 Not Modified."""
         parts = []
         for d in TABLE_DEFS:
             parts.append(
@@ -1583,9 +1579,8 @@ class AmsDb:
         return hashlib.sha256(version.encode("utf-8")).hexdigest()[:32]
 
     def get_all_collections(self):
-        """Return every collection in ONE database round-trip (twin of
-        AmsDb.GetAllCollectionsAsync) so startup does not pay ~28 separate
-        connection/query costs."""
+        """Return every collection in ONE database round-trip so startup does
+        not pay ~28 separate connection/query costs."""
         parts = []
         for d in TABLE_DEFS:
             if d.is_document:
