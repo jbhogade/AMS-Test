@@ -950,6 +950,48 @@ function amsReplacementRemark(oldItem, date, reason, extraNote) {
     return `Replacement for ${oldId} on ${dateText}. Reason: ${reasonBits}`;
 }
 
+/* Marks an item as the replacement record for an old asset/mobile that has no
+   record in the system. The item itself stays the record; no old row is created
+   or linked. Shared by the Replace flow and the Assign modal checkmark. */
+function amsApplyNoOldRecordReplacement(item, opts) {
+    if (!item) return null;
+    const data = opts || {};
+    const date = data.date || new Date().toISOString().slice(0, 10);
+    const reason = String(data.reason || "").trim();
+    const note = String(data.note || "").trim();
+    item.replacesAssetId = "";
+    item.replacesPurchaseDate = "";
+    item.replacesReason = reason;
+    item.replacesNote = note;
+    item.noOldRecord = true;
+    amsAppendLifecycleNote(item, amsReplacementRemark({ id: "" }, date, reason, note), "replace");
+    const event = data.event;
+    if (event && typeof amsPushItemHistory === "function") {
+        const kind = data.kind || "asset";
+        amsPushItemHistory(item, kind, {
+            date: date,
+            action: "Replaced old asset (NO OLD RECORD) - replacement recorded",
+            note: `Reason: ${reason}${note ? ` - ${note}` : ""}`,
+            empId: event.empId || "",
+            empName: event.empName || "",
+            empDept: event.empDept || "",
+            assetIdFull: event.assetIdFull || "",
+            statusLabel: event.statusLabel || "",
+            accessories: event.accessories || "",
+        });
+    }
+    return { date: date, reason: reason, note: note };
+}
+
+function amsClearNoOldRecordReplacement(item) {
+    if (!item) return;
+    item.noOldRecord = false;
+    item.replacesAssetId = "";
+    item.replacesPurchaseDate = "";
+    item.replacesReason = "";
+    item.replacesNote = "";
+}
+
 function amsItemReplacementDate(item) {
     if (!item) return "";
     if (item.assignedDate) return item.assignedDate;
