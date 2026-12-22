@@ -101,6 +101,8 @@ AMS-Test/                       <- live-testing project (SQL Server backed)
 └── assets/                 <- images / icons (currently unused)
 ```
 
+Live data refresh: open pages poll `/api/collections` every 30 s (ETag conditional), on tab focus/visibility and via the topbar refresh button; new rows are applied in place and the page repaints without a reload (`js/dummy-data.js`, spec: `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`).
+
 ## How to Run
 
 **Static / demo only** - no backend (collections stay empty because there is no
