@@ -1003,3 +1003,17 @@ Frontend-only change carried by both repos (assets + mobiles):
 - ETag-conditional refresh loop in `js/dummy-data.js` (30 s interval, focus, visibilitychange, topbar `#liveRefreshBtn`), deferred while saving/modal open/hidden, cache written only after apply, post-save convergence.
 - Repaint hooks in every page script; Reports preserves filter selections.
 - Spec: `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`.
+
+---
+
+## Password management (2026-12-24, AMS-Test only)
+
+Per `docs/superpowers/specs/2026-12-20-password-management-design.md`:
+
+- Full Name required on User Master create/edit (`displayName` -> `dbo.ams_users.display_name`); API rejects blank `displayName` on create; partial `PUT /api/auth/me` and `PUT /api/auth/users/<username>` keep omitted profile fields.
+- `dbo.ams_users.must_change_password BIT` + `dbo.ams_password_history` (last 3 per username, backfilled once from current hashes). Existing accounts flagged except seed accounts (`operator.sys`, `testadmin`, `admin` in migration SQL). `db.py`: `record_password_history`, `password_history`, `must_change_password` in `_USER_COLUMNS`/`_row_to_user`/`create_user`/`update_user`; `delete_user` clears history.
+- `passwords.REUSE_MESSAGE` + `passwords.is_reused()` (current hash + last 3 history, Argon2id + legacy PBKDF2); strength checked first.
+- `views.py`: `mustChangePassword` in login + profile; `require_auth` returns `403 {"code":"password_change_required"}` for everything except `GET/PUT /api/auth/me` (PUT needs `newPassword`) and `POST /api/auth/logout`; refresh blocked; admin reset flags account; self change clears flag.
+- Frontend: blocking "Set a new password" overlay in `js/layout.js` (`amsPwGateNeeded`, `amsShowPwGate`) + `.ams-pw-gate*` in `css/main.css`; 403 `password_change_required` handling in `js/dummy-data.js` (`amsApiFetch`, `amsRefreshSessionToken`); `login.js` stores `mustChangePassword`; User Master gains required Full Name. Cache-bust `?v=pw1` for `dummy-data.js`, `layout.js`, `main.css`, `login.js`.
+- Tests: `ams/tests/test_security.py` reuse + `require_auth` gate tests; 84 Django tests OK (7 skipped without SQL Server); JSDOM harness `/tmp/opencode/password_gate_unit.mjs` 18/18.
+- AMS-v4-0 mirror pending user confirmation.
