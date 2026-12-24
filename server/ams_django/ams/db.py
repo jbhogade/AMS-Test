@@ -740,9 +740,11 @@ IF COL_LENGTH(N'dbo.ams_users', N'token_version') IS NULL
 IF COL_LENGTH(N'dbo.ams_users', N'must_change_password') IS NULL
 BEGIN
     ALTER TABLE dbo.ams_users ADD must_change_password BIT NOT NULL DEFAULT 0;
-    UPDATE dbo.ams_users
-    SET must_change_password = 1
-    WHERE username NOT IN (N'operator.sys', N'testadmin', N'admin');
+    /* Dynamic SQL so the column added above is visible to the compiler:
+       T-SQL resolves column names for the whole batch before running it. */
+    EXEC(N'UPDATE dbo.ams_users
+           SET must_change_password = 1
+           WHERE username NOT IN (N''operator.sys'', N''testadmin'', N''admin'');');
 END;
 IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NULL
 BEGIN
