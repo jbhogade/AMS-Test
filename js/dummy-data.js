@@ -278,6 +278,19 @@ function amsRefreshSessionToken() {
         method: "POST",
         headers: { "Authorization": "Bearer " + sess.token }
     }).then(async function (res) {
+        if (res.status === 403) {
+            try {
+                const j = await res.json();
+                if (j && j.code === "password_change_required") {
+                    const curSess = amsGetSession();
+                    if (!curSess || curSess.mustChangePassword !== false) {
+                        amsUpdateSession({ mustChangePassword: true });
+                        if (typeof amsShowPwGate === "function") amsShowPwGate();
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            return false;
+        }
         if (!res.ok) return false;
         let body = null;
         try { body = await res.json(); } catch (e) { body = null; }
@@ -354,6 +367,24 @@ async function amsApiFetch(path, opts) {
             amsClearSession();
             amsLoginRedirect();
         }
+        throw new Error(msg);
+    }
+    /* Forced password change: every endpoint except me/logout answers 403 with
+       code "password_change_required". Surface that to the layout gate. */
+    if (res.status === 403) {
+        let j403 = null;
+        try { j403 = await res.json(); } catch (e) { j403 = null; }
+        if (j403 && j403.code === "password_change_required") {
+            const curSess = amsGetSession();
+            /* A stale 403 from before a successful change must not re-flag. */
+            if (!curSess || curSess.mustChangePassword !== false) {
+                amsUpdateSession({ mustChangePassword: true });
+                if (typeof amsShowPwGate === "function") amsShowPwGate();
+            }
+            throw new Error(j403.error || "Password change required.");
+        }
+        let msg = (j403 && (j403.error || j403.detail || j403.title || j403.message))
+            || ("API error " + res.status);
         throw new Error(msg);
     }
     if (!res.ok) {

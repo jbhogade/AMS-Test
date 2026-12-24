@@ -24,7 +24,9 @@ How it works: business data is stored in per-entity SQL tables (plus `data_json`
 
 Live data refresh: already-open pages sync from SQL Server automatically - a 30 s ETag-conditional check plus tab focus/visibility and the topbar refresh button pull in rows saved from other tabs, browsers or workstations and repaint the page without a hard reload. Refreshes wait while a save is in flight or a modal is open; saves trigger a follow-up refresh so edits converge across tabs. See `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`.
 
-Account management: the **User Master** page (`pages/user-master.html`) has password and required **Site** (from Site Master). New accounts sync to `dbo.ams_users` via the API so they can log in. Super Root / Supreme Root still see all records even if a site is set. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
+Account management: the **User Master** page (`pages/user-master.html`) has password, required **Full Name** and required **Site** (from Site Master). New accounts sync to `dbo.ams_users` via the API so they can log in. Super Root / Supreme Root still see all records even if a site is set. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
+
+Password rules: new passwords must be 8-128 characters with an uppercase letter, a lowercase letter, a digit and a symbol, and cannot match the current password or one of the last 3 passwords. A newly created account or an account whose password was reset by an admin is forced to set a new password on next login (`mustChangePassword`): the API blocks every endpoint except `GET/PUT /api/auth/me` and logout, and every page shows a blocking "Set a new password" screen until the account owner chooses a new password. See `docs/superpowers/specs/2026-12-20-password-management-design.md`.
 
 ## Folder Structure
 

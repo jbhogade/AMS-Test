@@ -1,5 +1,16 @@
 # AMS-Test change log
 
+## 2026-12-24 — User password management (Full Name, forced change, reuse check)
+
+Password management per `docs/superpowers/specs/2026-12-20-password-management-design.md`:
+
+- **Full Name required**: User Master Add/Edit now requires a **Full Name** (maps to `dbo.ams_users.display_name`). `POST /api/auth/users` rejects a blank `displayName` with 400 `Full Name is required.`; `PUT /api/auth/me` and `PUT /api/auth/users/<username>` only overwrite profile fields that are actually present in the body (partial updates no longer blank them).
+- **Forced password change**: `dbo.ams_users` gains `must_change_password BIT NOT NULL DEFAULT 0`; every new account and every admin password reset is flagged. Login returns `mustChangePassword`; while flagged `require_auth` blocks every endpoint except `GET /api/auth/me`, `PUT /api/auth/me` with `newPassword`, and `POST /api/auth/logout` (including `/api/auth/refresh`), answering `403 {"code":"password_change_required","error":"Password change required."}`. The frontend shows a blocking "Set a new password" overlay on every page (`js/layout.js`, `ams-pw-gate` in `css/main.css`); submitting `currentPassword` + `newPassword` stores the replacement token, clears the flag and reloads. A self change clears the flag; a rejected change leaves flag and history untouched.
+- **Password reuse rule**: new table `dbo.ams_password_history` (last 3 entries per username); every password received (create, admin reset, self change) is recorded and the history is trimmed to the latest 3. `passwords.is_reused()` rejects a new password that matches the current hash or any of the last 3 stored hashes (Argon2id and legacy PBKDF2), after the existing strength rule. Message: `New password cannot be the same as one of the last 3 passwords.`
+- **Migration**: existing databases get the column/table/index idempotently (`db.py` `SCHEMA_ALTERS_SQL`/`SCHEMA_TABLES_SQL` and `database/AMS-TEST.sql`); existing accounts are flagged except the seed accounts (`operator.sys`, `testadmin`, and `admin` when present); the history table is backfilled once from each user's current hash/salt. `delete_user` also removes the user's history rows.
+- **Cache-bust**: `dummy-data.js?v=pw1`, `layout.js?v=pw1`, `main.css?v=pw1`, `login.js?v=pw1` across all pages.
+- **Tests**: `ams/tests/test_security.py` adds reuse and `require_auth` gate tests (84 tests OK, 7 skipped without SQL Server).
+
 ## 2026-12-21 — Live data refresh (auto-sync open pages from SQL Server)
 
 Pages now refresh their data from SQL Server automatically, without a hard

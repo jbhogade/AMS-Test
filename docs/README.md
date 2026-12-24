@@ -22,7 +22,9 @@ The portal is gated by `login.html`. On a Windows machine with SQL Server:
 
 How it works: business data is stored in per-entity SQL tables (plus `data_json` on each row). The frontend loads every collection at startup and PUTs a collection back whenever the in-memory data changes (`js/dummy-data.js` data layer). Login accounts live in `dbo.ams_users` (PBKDF2-SHA256 hashed passwords, JWT sessions). User profiles live in `dbo.ams_user_profiles`.
 
-Account management: the **User Master** page (`pages/user-master.html`) has password and required **Site** (from Site Master). New accounts sync to `dbo.ams_users` via the API so they can log in. Super Root / Supreme Root still see all records even if a site is set. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
+Account management: the **User Master** page (`pages/user-master.html`) has password, required **Full Name** and required **Site** (from Site Master). New accounts sync to `dbo.ams_users` via the API so they can log in. Super Root / Supreme Root still see all records even if a site is set. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
+
+Password rules: new passwords must be 8-128 characters with an uppercase letter, a lowercase letter, a digit and a symbol, and cannot match the current password or one of the last 3 passwords. A newly created account or an account whose password was reset by an admin is forced to set a new password on next login (`mustChangePassword`): the API blocks every endpoint except `GET/PUT /api/auth/me` and logout, and every page shows a blocking "Set a new password" screen until the account owner chooses a new password.
 
 ## Folder Structure
 
