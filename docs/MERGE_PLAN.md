@@ -1017,3 +1017,17 @@ Per `docs/superpowers/specs/2026-12-20-password-management-design.md`:
 - Frontend: blocking "Set a new password" overlay in `js/layout.js` (`amsPwGateNeeded`, `amsShowPwGate`) + `.ams-pw-gate*` in `css/main.css`; 403 `password_change_required` handling in `js/dummy-data.js` (`amsApiFetch`, `amsRefreshSessionToken`); `login.js` stores `mustChangePassword`; User Master gains required Full Name. Cache-bust `?v=pw1` for `dummy-data.js`, `layout.js`, `main.css`, `login.js`.
 - Tests: `ams/tests/test_security.py` reuse + `require_auth` gate tests; 84 Django tests OK (7 skipped without SQL Server); JSDOM harness `/tmp/opencode/password_gate_unit.mjs` 18/18.
 - AMS-v4-0 mirror pending user confirmation.
+
+---
+
+## Error Log (2026-12-25, AMS-Test only)
+
+Per `docs/superpowers/specs/2026-12-24-error-log-design.md`:
+
+- New table `dbo.ams_error_log` + index `IX_ams_error_log_time` (`db.py` schema blobs and `database/AMS-TEST.sql` own `GO` batch). `db.py`: `log_error`, `list_errors`, `clear_errors`; failed inserts append to `server/ams_django/error-log-fallback.jsonl` (outside frontend root).
+- `ams/errors.py`: DB error classification (`db_connection`, `db_missing`, `schema`, `data_type`, `db_constraint`, `db_error`), exception summarising, entry builder forcing `actorRole = "System Log"`, JSONL fallback store.
+- `views.py`: `_db_error(ex, request)` records the real error (503 message unchanged); all `except pyodbc.Error` call sites updated; `/api/errors` `GET` (roots, merges fallback, forces System Log, `dbUnavailable`), `POST` (browser reports, 16 KB cap, 30/5 min per-IP limit, source forced `browser`, actor role forced `System Log`), `DELETE` (Supreme Root only + `error_log_clear` security event). `urls.py` route. `middleware.ErrorLogMiddleware` records uncaught exceptions and `/api/` 4xx/5xx (skips `/api/errors`, 401, `password_change_required`).
+- Frontend: `js/error-log.js` (`amsReportError`, global error/rejection listeners, dedupe/cap/redaction, no `/api/errors` recursion) on every page; `js/dummy-data.js` hooks `amsApiFetch` (`client_api`) and `amsPersistCollection`/`amsReplayPendingWrites` (`client_save`).
+- UI: Log Report tab bar (Activity Log / Error Log), Error Log filters/table/View detail modal/Export/Clear (Supreme Root only), styles in `css/role-gate.css`. Cache-bust `?v=el1` for `dummy-data.js`, `error-log.js`, `log-report.js`.
+- Tests: `ams/tests/test_errors.py` (30); suite 114 OK / 7 skipped; JSDOM `error_log_unit.mjs` 42/42; existing harnesses green.
+- AMS-v4-0 mirror pending user confirmation.

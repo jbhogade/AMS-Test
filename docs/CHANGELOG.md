@@ -1,5 +1,20 @@
 # AMS-Test change log
 
+## 2026-12-25 — Error Log (server + browser errors, Actor Role = System Log)
+
+Per `docs/superpowers/specs/2026-12-24-error-log-design.md`:
+
+- **New table `dbo.ams_error_log`** (`error_id` identity PK, `error_time` default `SYSUTCDATETIME()`, `source` server|browser, `level` error|warning, `category`, `page`, `actor_role` always `System Log`, `actor_username` real operator, `endpoint`, `message`, `detail`, `ip_address`) and index `IX_ams_error_log_time` on `(error_time DESC)`. Added to `server/ams_django/ams/db.py` (`SCHEMA_TABLES_SQL` / `SCHEMA_INDEXES_SQL`) and idempotently in its own `GO` batch in `database/AMS-TEST.sql`.
+- **`ams/errors.py`** (new): `classify_db_error()` maps pyodbc failures to `db_connection`, `db_missing`, `schema`, `data_type`, `db_constraint` or `db_error`; `summarize_exception()`; `normalize_category()`; `make_entry()` always files `actorRole = "System Log"`, truncates to column limits; JSONL fallback store (`server/ams_django/error-log-fallback.jsonl`, outside the frontend root, so errors still survive when the DB itself is down).
+- **Backend capture**: `_db_error(ex, request)` now records the real exception before returning the unchanged 503 `DB_UNAVAILABLE_MSG` (no SQL text leaked to normal clients); every `except pyodbc.Error:` call site passes the exception and request. `db.AmsDb.log_error()` / `list_errors()` / `clear_errors()`; if the insert fails it falls back to the JSONL file. `ams.middleware.ErrorLogMiddleware` (registered in `settings.MIDDLEWARE`) records uncaught exceptions as `unexpected` and 4xx/5xx `/api/` responses as `api_error` (skips `/api/errors`, 401 and 403 `password_change_required`).
+- **API `/api/errors`** (`ams/views.py`, `ams/urls.py`): `GET` (Super Root / Supreme Root only, merges fallback rows first, forces `actorRole = "System Log"` on every row, returns `dbUnavailable: true` if the DB read fails); `POST` (browser reports, authenticated or anonymous for the login page, body <= 16 KB, 30 reports / 5 min per IP -> 429, `source` forced `browser`, category normalized to `client_api` / `client_save` / `client_js` / `client_other`, `actor_role` forced `System Log` even for a Supreme Root caller); `DELETE` (Supreme Root only, clears table + fallback file, logs security event `error_log_clear`).
+- **Frontend capture `js/error-log.js`** (included on every page incl. `login.html`): `amsReportError()` POSTs with `keepalive: true`, dedupes same category+message within 5 s, caps 20 reports/page, drops reports targeting `/api/errors` (no recursion), redacts password/token keys, never throws; global `error` and `unhandledrejection` listeners report `client_js`. `js/dummy-data.js`: `amsApiFetch` reports `client_api` for network failures and 4xx/5xx (skips `/api/errors`, 401, `password_change_required`); `amsPersistCollection` / `amsReplayPendingWrites` report `client_save`.
+- **UI**: Log Report (`pages/log-report.html`, `js/log-report.js`, `css/role-gate.css`) gains an **Activity Log / Error Log** tab bar. Error Log tab: Search, Source, Category, Page, From/To filters, Apply, Clear filters, Export Excel, Clear Error Log (Supreme Root only); columns Time, Source, Category, Actor Role (always System Log), Page, Endpoint, Message, Detail (View modal with full detail); refreshes through `amsOnDataRefresh`. Same role gate (Super Root / Supreme Root); no Super Root visibility-split on Error Log rows.
+- **Tests**: `ams/tests/test_errors.py` (30 tests: classification, fallback store, POST validation/forcing/rate limit, GET role gate + System Log forcing + fallback merge + `dbUnavailable`, DELETE Supreme-Root-only, `_db_error` recording, middleware). Full suite 114 OK / 7 skipped (no SQL Server in sandbox); JSDOM `/tmp/opencode/error_log_unit.mjs` 42/42; existing JSDOM harnesses 18/18, 31/31, page smoke 4/4.
+- Cache-bust: `dummy-data.js?v=el1`, `error-log.js?v=el1`, `log-report.js?v=el1` on all pages.
+- AMS-v4-0 mirror pending user confirmation.
+
+
 ## 2026-12-24 — User password management (Full Name, forced change, reuse check)
 
 Password management per `docs/superpowers/specs/2026-12-20-password-management-design.md`:
