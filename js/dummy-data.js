@@ -340,6 +340,14 @@ async function amsApiFetch(path, opts) {
     try {
         res = await fetch(AMS_API_BASE + path, opts);
     } catch (e) {
+        if (typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_api",
+                message: "Cannot reach the AMS-Test API (" + String(path || "") + ")",
+                detail: (e && e.message) ? e.message : String(e),
+                endpoint: String(path || "").slice(0, 200)
+            });
+        }
         throw new Error("Cannot reach the AMS-Test API. Start the Django server (python manage.py runserver) and refresh.");
     }
     /* One transparent retry after a silent refresh: an expired-but-refreshable
@@ -371,6 +379,7 @@ async function amsApiFetch(path, opts) {
     }
     /* Forced password change: every endpoint except me/logout answers 403 with
        code "password_change_required". Surface that to the layout gate. */
+    const isErrorLogCall = /^\/api\/errors(?:\?|$)/.test(String(path || ""));
     if (res.status === 403) {
         let j403 = null;
         try { j403 = await res.json(); } catch (e) { j403 = null; }
@@ -385,6 +394,15 @@ async function amsApiFetch(path, opts) {
         }
         let msg = (j403 && (j403.error || j403.detail || j403.title || j403.message))
             || ("API error " + res.status);
+        if (!isErrorLogCall && typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_api",
+                message: "HTTP " + res.status + " on " + String(path || ""),
+                detail: msg,
+                endpoint: String(path || "").slice(0, 200),
+                level: "warning"
+            });
+        }
         throw new Error(msg);
     }
     if (!res.ok) {
@@ -395,6 +413,15 @@ async function amsApiFetch(path, opts) {
                 msg = j.error || j.detail || j.title || j.message;
             }
         } catch (e) { /* non-JSON error */ }
+        if (!isErrorLogCall && typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_api",
+                message: "HTTP " + res.status + " on " + String(path || ""),
+                detail: msg,
+                endpoint: String(path || "").slice(0, 200),
+                level: res.status >= 500 ? "error" : "warning"
+            });
+        }
         throw new Error(msg);
     }
     const text = await res.text();
@@ -987,6 +1014,14 @@ async function amsPersistCollection(putPath, owner, storageKey, snapshot, key) {
         await amsApiPut(putPath, snapshot);
     } catch (e) {
         amsStashPendingWrite(owner, key, snapshot);
+        if (typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_save",
+                message: "Save failed for " + String(key || ""),
+                detail: (e && e.message) ? e.message : String(e),
+                endpoint: String(putPath || "").slice(0, 200)
+            });
+        }
         if (typeof amsToast === "function") {
             amsToast("Save failed: " + e.message + " Your change is kept and will retry automatically.", "danger");
         }
@@ -1123,6 +1158,14 @@ async function amsReplayPendingWrites() {
             amsClearPendingWrite(storageKey);
             if (typeof amsToast === "function") amsToast("Recovered unsaved change to " + key + ".", "success");
         } catch (e) {
+            if (typeof amsReportError === "function") {
+                amsReportError({
+                    category: "client_save",
+                    message: "Pending write replay failed for " + String(key || ""),
+                    detail: (e && e.message) ? e.message : String(e),
+                    endpoint: "/api/collection/" + key
+                });
+            }
             /* Still failing (offline / still unauthorized) - keep it for next time. */
             return;
         }

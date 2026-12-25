@@ -134,6 +134,25 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_error_log (
+        error_id       BIGINT IDENTITY(1,1) NOT NULL,
+        error_time     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        source         NVARCHAR(20)  NOT NULL,
+        level          NVARCHAR(20)  NOT NULL,
+        category       NVARCHAR(50)  NOT NULL,
+        page           NVARCHAR(200) NULL,
+        actor_role     NVARCHAR(50)  NOT NULL,
+        actor_username NVARCHAR(100) NULL,
+        endpoint       NVARCHAR(200) NULL,
+        message        NVARCHAR(1000) NOT NULL,
+        detail         NVARCHAR(MAX) NULL,
+        ip_address     NVARCHAR(64)  NULL,
+        CONSTRAINT PK_ams_error_log PRIMARY KEY (error_id)
+    );
+END;
+
 IF OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.ams_user_sessions (
@@ -1156,6 +1175,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_notifications_tim
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_security_log_time' AND object_id = OBJECT_ID(N'dbo.ams_security_log'))
     AND OBJECT_ID(N'dbo.ams_security_log', N'U') IS NOT NULL
     CREATE INDEX IX_ams_security_log_time ON dbo.ams_security_log(event_time);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_error_log_time' AND object_id = OBJECT_ID(N'dbo.ams_error_log'))
+    AND OBJECT_ID(N'dbo.ams_error_log', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_error_log_time ON dbo.ams_error_log(error_time DESC);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_user_sessions_expiry' AND object_id = OBJECT_ID(N'dbo.ams_user_sessions'))
     AND OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NOT NULL
     CREATE INDEX IX_ams_user_sessions_expiry ON dbo.ams_user_sessions(expires_at);
@@ -2168,6 +2190,104 @@ class AmsDb:
                 "WHERE username = ? AND revoked_at IS NULL;",
                 [username],
             )
+        finally:
+            conn.close()
+
+    def log_error(
+        self,
+        source,
+        level,
+        category,
+        message,
+        detail=None,
+        page=None,
+        actor_username=None,
+        endpoint=None,
+        ip_address=None,
+        actor_role="System Log",
+    ):
+        """Insert error-log rows always filed under Actor Role "System Log"."""
+        import ams.errors as errors
+
+        entry = errors.make_entry(
+            source=source,
+            level=level,
+            category=category,
+            message=message,
+            detail=detail,
+            page=page,
+            actor_username=actor_username,
+            endpoint=endpoint,
+            ip_address=ip_address,
+        )
+        try:
+            conn = pyodbc.connect(self.conn_string)
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    "INSERT INTO dbo.ams_error_log "
+                    "(source, level, category, page, actor_role, actor_username, endpoint, message, detail, ip_address) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    [
+                        entry["source"], entry["level"], entry["category"], entry["page"],
+                        errors.SYSTEM_ACTOR_ROLE, entry["actorUsername"], entry["endpoint"],
+                        entry["message"], entry["detail"], entry["ip"],
+                    ],
+                )
+                conn.commit()
+                return True
+            finally:
+                conn.close()
+        except Exception as ex:  # noqa: BLE001 - logging must never block the operation
+            logger.warning("error log write failed: %s", ex)
+            try:
+                from django.conf import settings as _settings
+
+                errors.append_fallback(_settings.FRONTEND_ROOT, entry)
+            except Exception:  # noqa: BLE001 - fallback write is best-effort too
+                pass
+            return False
+
+    def list_errors(self, limit=500):
+        """Newest-first error rows; Actor Role is always forced to System Log."""
+        import ams.errors as errors
+
+        safe_limit = max(1, min(int(limit or 500), 1000))
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                f"SELECT TOP ({safe_limit}) error_time, source, level, category, page, "
+                "actor_username, endpoint, message, detail, ip_address "
+                "FROM dbo.ams_error_log ORDER BY error_time DESC, error_id DESC;"
+            )
+            rows = []
+            for row in cur.fetchall():
+                rows.append({
+                    "time": row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0] or ""),
+                    "source": row[1],
+                    "level": row[2],
+                    "category": row[3],
+                    "page": row[4],
+                    "actorRole": errors.SYSTEM_ACTOR_ROLE,
+                    "actorUsername": row[5],
+                    "endpoint": row[6],
+                    "message": row[7],
+                    "detail": row[8],
+                    "ip": row[9],
+                    "fallback": False,
+                })
+            return rows
+        finally:
+            conn.close()
+
+    def clear_errors(self):
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM dbo.ams_error_log;")
+            conn.commit()
+            return True
         finally:
             conn.close()
 

@@ -134,6 +134,34 @@ IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NOT NULL
    CREATE INDEX IX_ams_password_history_username_id ON dbo.ams_password_history(username, id DESC);
 GO
 
+/* =============================================================================
+   2c) ERROR LOG  (system + browser errors, Actor Role always "System Log")
+   =========================================================================== */
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_error_log (
+        error_id       BIGINT IDENTITY(1,1) NOT NULL,
+        error_time     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        source         NVARCHAR(20)  NOT NULL,
+        level          NVARCHAR(20)  NOT NULL,
+        category       NVARCHAR(50)  NOT NULL,
+        page           NVARCHAR(200) NULL,
+        actor_role     NVARCHAR(50)  NOT NULL,
+        actor_username NVARCHAR(100) NULL,
+        endpoint       NVARCHAR(200) NULL,
+        message        NVARCHAR(1000) NOT NULL,
+        detail         NVARCHAR(MAX) NULL,
+        ip_address     NVARCHAR(64)  NULL,
+        CONSTRAINT PK_ams_error_log PRIMARY KEY (error_id)
+    );
+END
+GO
+
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_error_log_time' AND object_id = OBJECT_ID(N'dbo.ams_error_log'))
+   CREATE INDEX IX_ams_error_log_time ON dbo.ams_error_log(error_time DESC);
+GO
+
 /* Legacy JSON collector. Kept so older databases can be migrated into the
     per-entity tables on first backend start (db.py). */
 IF OBJECT_ID(N'dbo.ams_collections', N'U') IS NULL

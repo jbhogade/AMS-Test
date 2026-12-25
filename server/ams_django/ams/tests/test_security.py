@@ -300,7 +300,10 @@ class PasswordChangeGateTests(unittest.TestCase):
                 return True
 
         views = self.views
-        views.get_db = lambda: FakeDb()
+        from unittest import mock
+        patcher = mock.patch.object(views, "get_db", side_effect=lambda: FakeDb())
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         @views.require_auth
         def endpoint(request):
