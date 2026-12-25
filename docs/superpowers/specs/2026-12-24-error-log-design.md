@@ -18,8 +18,14 @@ broke, where and why:
 
 Errors are shown in a new **Error Log** tab next to the existing Activity Log
 inside Log Report (`pages/log-report.html`). Access is the same as Log Report:
-Super Root and Supreme Root only, with the same Super Root visibility split
-(hides entries whose actor role is Supreme Root).
+Super Root and Supreme Root only.
+
+System / project errors (database failures, schema/data-type/constraint errors,
+unexpected backend exceptions, API failures, browser JS/save/API failures) are
+filed under **Actor Role = `System Log`**, never under the signed-in user's
+role. The real operator (`actor_username`) is still stored for traceability.
+This keeps system errors separate from user activity and lets them be sorted
+and filtered apart. Existing user-activity logging stays exactly as it is.
 
 ## Approaches considered
 
@@ -47,7 +53,7 @@ New table `dbo.ams_error_log`:
 | `category` | `NVARCHAR(50) NOT NULL` | see categories below |
 | `page` | `NVARCHAR(200) NULL` | page or URL path |
 | `actor_username` | `NVARCHAR(100) NULL` | signed-in user, if known |
-| `actor_role` | `NVARCHAR(50) NULL` | role at time of error |
+| `actor_role` | `NVARCHAR(50) NULL` | always `System Log` for error rows |
 | `endpoint` | `NVARCHAR(200) NULL` | API path or client script/function |
 | `message` | `NVARCHAR(1000) NOT NULL` | short human summary |
 | `detail` | `NVARCHAR(MAX) NULL` | exception text / stack / SQLSTATE |
@@ -62,7 +68,7 @@ own `exec`, and `AMS-TEST.sql` wraps it in its own `GO` batch.
 DB methods (`AmsDb`):
 
 - `log_error(source, level, category, message, detail=None, page=None,
-  actor_username=None, actor_role=None, endpoint=None, ip_address=None)` -
+  actor_username=None, actor_role="System Log", endpoint=None, ip_address=None)` -
   inserts one row. Never raises. If the insert fails (e.g. SQL Server is down),
   appends a JSON line to `server/ams_django/error-log-fallback.jsonl` and logs
   through the Python logger and does not raise.
@@ -119,11 +125,14 @@ Pure helpers, unit-testable without a database:
 - `GET /api/errors` - `require_auth`; allowed only for Super Root and Supreme
   Root. Returns `{errors: [...]}` newest first (default limit 500, max 1000),
   merging DB rows with fallback-file rows.
+- `GET /api/errors` and the fallback file row builder force `actorRole` to
+  `System Log` for every error row (including legacy/imported fallback lines).
 - `DELETE /api/errors` - `require_auth`; Supreme Root only; clears the table and
   fallback file; logs a security event `error_log_clear`.
 - `POST /api/errors` - browser error reporting. Accepts a JSON object with
   `category`, `message`, optional `detail`, `page`, `endpoint`, `level`;
-  authenticated callers get `actor_username`/`actor_role` from their token user;
+  authenticated callers get `actor_username` from their token user; the stored
+  `actor_role` is forced to `System Log` (the caller's real role is ignored);
   unauthenticated callers (e.g. login screen) are accepted only when the body
   is small (<= 16 KB) and are rate-limited per IP (new small throttle limit,
   e.g. 30 reports / 5 minutes) - excess returns 429 without logging.
@@ -150,7 +159,8 @@ Pure helpers, unit-testable without a database:
     `password_change_required` which are handled flows).
   - `amsPersistCollection` / `amsReplayPendingWrites` catch blocks report
     `client_save` with the collection key and error message.
-- Request body uses the current session `username`/viewing role; no secrets,
+- Request body uses the current session `username` for `actor_username` only;
+  the actor role is always `System Log`. No secrets,
   passwords or tokens are ever included (strip any `password`/`token` keys from
   detail before sending).
 - Cache-bust all pages to `v=el1` for the new/changed JS files.
@@ -166,9 +176,10 @@ Pure helpers, unit-testable without a database:
     same as Activity Clear Log).
   - Table columns: Time, Source, Category, Actor Role, Page, Endpoint, Message,
     Detail (button "View" opens a modal with the full detail text; copy-safe
-    escaping).
-  - Same role gate and Super Root visibility split as the activity log
-    (`actorRole === "Supreme Root"` rows hidden for Super Root viewing).
+    escaping). Actor Role always reads `System Log` for these rows.
+  - Same role gate as the activity log (Super Root and Supreme Root only). No
+    Super Root visibility-split filtering on the Error Log tab: `System Log`
+    rows are system errors, visible to both Super Root and Supreme Root.
 - Error data is fetched from `GET /api/errors` when the tab opens, on the
   existing live-refresh hook, and after clear. Errors from `amsFetchAll...`
   fetches use `amsApiFetch` so they are reported automatically.
@@ -195,9 +206,11 @@ Automated (sandbox, no SQL Server needed):
 - `ams/tests/test_errors.py`: `classify_db_error` for connectivity, missing DB,
   invalid column/table, type mismatch/truncation, constraint and fallback
   categories; `summarize_exception`; `POST /api/errors` validation, source
-  forcing, truncation, auth/anonymous rate limit and endpoint gating using
+  forcing, `actor_role` forced to `System Log` even for a Super Root/Supreme
+  Root caller, truncation, auth/anonymous rate limit and endpoint gating using
   fake DB; `GET /api/errors` role gate (Super Root/Supreme Root allowed,
-  Standard denied); `DELETE /api/errors` Supreme Root only.
+  Standard denied) and every returned row has `actorRole = "System Log"`;
+  `DELETE /api/errors` Supreme Root only.
 - Existing `test_security.py` / `test_engine.py` stay green; `node --check` all
   JS; JSDOM harness for the Error Log tab (tab switch, table render, detail
   modal, source/category filters, role gate) and for `amsReportError`
