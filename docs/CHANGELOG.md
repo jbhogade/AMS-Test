@@ -2,6 +2,9 @@
 
 ## 2026-12-25 — Error Log (server + browser errors, Actor Role = System Log)
 
+Follow-up: Database-unavailable toasts that `amsNotify` wrote into the Activity Log under the signed-in role (e.g. Super Root) now display and persist as **System Log**. Schema init auto-creates `dbo.ams_error_log` on existing databases and backfills leftover activity/notification rows. Cache-bust `dummy-data.js?v=el2`, `log-report.js?v=el2`.
+
+
 Per `docs/superpowers/specs/2026-12-24-error-log-design.md`:
 
 - **New table `dbo.ams_error_log`** (`error_id` identity PK, `error_time` default `SYSUTCDATETIME()`, `source` server|browser, `level` error|warning, `category`, `page`, `actor_role` always `System Log`, `actor_username` real operator, `endpoint`, `message`, `detail`, `ip_address`) and index `IX_ams_error_log_time` on `(error_time DESC)`. Added to `server/ams_django/ams/db.py` (`SCHEMA_TABLES_SQL` / `SCHEMA_INDEXES_SQL`) and idempotently in its own `GO` batch in `database/AMS-TEST.sql`.

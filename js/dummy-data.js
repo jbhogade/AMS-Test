@@ -496,6 +496,11 @@ function amsDbApplyPayload(payload) {
         const arr = AMS_COLLECTIONS[key]();
         arr.length = 0;
         if (Array.isArray(payload[key])) arr.push.apply(arr, payload[key]);
+        if ((key === "activityLog" || key === "notifications") && typeof amsIsSystemErrorMessage === "function") {
+            arr.forEach(e => {
+                if (e && amsIsSystemErrorMessage(e.message)) e.actorRole = "System Log";
+            });
+        }
     });
     Object.keys(AMS_DOC_COLLECTIONS).forEach(key => {
         const doc = payload[key];
@@ -1992,13 +1997,23 @@ function amsTimeAgo(iso) {
     return `${Math.floor(hrs / 24)}d ago`;
 }
 
+function amsIsSystemErrorMessage(message) {
+    const m = String(message || "");
+    return /^Database unavailable/i.test(m)
+        || /^Cannot reach the AMS-/i.test(m)
+        || /^API error 5\d\d/i.test(m)
+        || /^HTTP 5\d\d/i.test(m)
+        || /^SQL backup failed/i.test(m);
+}
+
 /* Call this from ANY page to notify: amsNotify("message", "success") */
 function amsNotify(message, type) {
     type = type || "info";
     const actor = amsActorMeta();
+    const system = amsIsSystemErrorMessage(message);
     const entry = {
         message, type, time: new Date().toISOString(),
-        actorRole: actor.actorRole,
+        actorRole: system ? "System Log" : actor.actorRole,
         actorUsername: actor.actorUsername,
         page: document.title.replace(/^.* - /, "") || location.pathname,
     };
