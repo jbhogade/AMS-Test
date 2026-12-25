@@ -162,6 +162,40 @@ IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NOT NULL
    CREATE INDEX IX_ams_error_log_time ON dbo.ams_error_log(error_time DESC);
 GO
 
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_error_log SET actor_role = N''System Log'' WHERE actor_role <> N''System Log'' OR actor_role IS NULL;');
+GO
+
+IF OBJECT_ID(N'dbo.ams_activity_log', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_activity_log', N'actor_role') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_activity_log', N'message') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_activity_log
+           SET actor_role = N''System Log''
+           WHERE (actor_role IS NULL OR actor_role <> N''System Log'')
+             AND (
+                    message LIKE N''Database unavailable%''
+                 OR message LIKE N''Cannot reach the AMS-%''
+                 OR message LIKE N''API error 5%''
+                 OR message LIKE N''HTTP 5%''
+                 OR message LIKE N''SQL backup failed%''
+             );');
+GO
+
+IF OBJECT_ID(N'dbo.ams_notifications', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_notifications', N'actor_role') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_notifications', N'message') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_notifications
+           SET actor_role = N''System Log''
+           WHERE (actor_role IS NULL OR actor_role <> N''System Log'')
+             AND (
+                    message LIKE N''Database unavailable%''
+                 OR message LIKE N''Cannot reach the AMS-%''
+                 OR message LIKE N''API error 5%''
+                 OR message LIKE N''HTTP 5%''
+                 OR message LIKE N''SQL backup failed%''
+             );');
+GO
+
 /* Legacy JSON collector. Kept so older databases can be migrated into the
     per-entity tables on first backend start (db.py). */
 IF OBJECT_ID(N'dbo.ams_collections', N'U') IS NULL

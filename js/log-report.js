@@ -47,7 +47,7 @@ function amsApplyLogAccessGate() {
 /*-------------- Start Code for FILTER DROPDOWN POPULATION -----------------------*/
 function amsPopulateLogFilters() {
     const log = amsGetActivityLog();
-    const roles = [...new Set(log.map(e => e.actorRole).filter(Boolean))].sort();
+    const roles = [...new Set(log.map(e => amsDisplayActorRole(e)).filter(Boolean))].sort();
     const pages = [...new Set(log.map(e => e.page).filter(Boolean))].sort();
     document.getElementById("logActorRole").innerHTML = `<option value="">All</option>`
         + roles.map(r => `<option value="${amsEsc(r)}">${amsEsc(r)}</option>`).join("");
@@ -67,10 +67,15 @@ function amsVisibleLogEntries() {
 /*-------------- End of the code ------------------------------------------------*/
 
 /*-------------- Start Code for RENDER LOG TABLE ---------------------------------*/
+function amsDisplayActorRole(e) {
+    if (typeof amsIsSystemErrorMessage === "function" && amsIsSystemErrorMessage(e && e.message)) return "System Log";
+    return (e && e.actorRole) || "";
+}
+
 function amsLogTableGetters() {
     return {
         time: e => e.time || "",
-        actor: e => e.actorRole || "",
+        actor: e => amsDisplayActorRole(e),
         page: e => e.page || "",
         type: e => e.type || "",
         message: e => e.message || "",
@@ -85,7 +90,7 @@ function amsToolbarFilteredLogs() {
     const toDate = document.getElementById("logToDate").value;
     return amsVisibleLogEntries().filter(e => {
         if (search && !`${e.message} ${e.page}`.toLowerCase().includes(search)) return false;
-        if (actorRole && e.actorRole !== actorRole) return false;
+        if (actorRole && amsDisplayActorRole(e) !== actorRole) return false;
         if (pageFilter && e.page !== pageFilter) return false;
         const entryDate = (e.time || "").slice(0, 10);
         if (fromDate && entryDate < fromDate) return false;
@@ -119,7 +124,7 @@ function renderLogTable() {
         <tbody>${rows.length ? rows.map(e => `
             <tr>
                 <td class="mono">${amsEsc(amsFormatDate((e.time || "").slice(0, 10)))} ${amsEsc((e.time || "").slice(11, 16))}</td>
-                <td>${actorBadge(e.actorRole)}</td>
+                <td>${actorBadge(amsDisplayActorRole(e))}</td>
                 <td>${amsEsc(e.page)}</td>
                 <td>${typeBadge(e.type)}</td>
                 <td>${amsEsc(e.message)}</td>
@@ -136,7 +141,7 @@ function amsExportLogCsv() {
     const source = typeof amsFilterRows === "function"
         ? amsFilterRows("logTable", toolbar, amsLogTableGetters())
         : toolbar;
-    const rows = source.map(e => [e.time, e.actorRole, e.page, e.type, e.message]);
+    const rows = source.map(e => [e.time, amsDisplayActorRole(e), e.page, e.type, e.message]);
     amsExportXlsx("log-report", headers, rows);
 }
 /*-------------- End of the code ------------------------------------------------*/

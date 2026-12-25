@@ -1087,6 +1087,58 @@ IF OBJECT_ID(N'dbo.ams_sim_cards', N'U') IS NOT NULL
 IF OBJECT_ID(N'dbo.ams_sim_cards', N'U') IS NOT NULL
     AND COL_LENGTH(N'dbo.ams_sim_cards', N'assigned_sub_text') IS NULL
     ALTER TABLE dbo.ams_sim_cards ADD assigned_sub_text NVARCHAR(300) NULL;
+
+/* Error Log: create table on already-initialized databases, then force Actor
+   Role = System Log on every error row (including any pre-fix leftovers). */
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_error_log (
+        error_id       BIGINT IDENTITY(1,1) NOT NULL,
+        error_time     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        source         NVARCHAR(20)  NOT NULL,
+        level          NVARCHAR(20)  NOT NULL,
+        category       NVARCHAR(50)  NOT NULL,
+        page           NVARCHAR(200) NULL,
+        actor_role     NVARCHAR(50)  NOT NULL,
+        actor_username NVARCHAR(100) NULL,
+        endpoint       NVARCHAR(200) NULL,
+        message        NVARCHAR(1000) NOT NULL,
+        detail         NVARCHAR(MAX) NULL,
+        ip_address     NVARCHAR(64)  NULL,
+        CONSTRAINT PK_ams_error_log PRIMARY KEY (error_id)
+    );
+END;
+IF OBJECT_ID(N'dbo.ams_error_log', N'U') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_error_log SET actor_role = N''System Log'' WHERE actor_role <> N''System Log'' OR actor_role IS NULL;');
+
+/* Database-unavailable toasts used to land in the activity log under the
+   signed-in user's role. Re-file those as System Log so they match Error Log. */
+IF OBJECT_ID(N'dbo.ams_activity_log', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_activity_log', N'actor_role') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_activity_log', N'message') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_activity_log
+           SET actor_role = N''System Log''
+           WHERE (actor_role IS NULL OR actor_role <> N''System Log'')
+             AND (
+                    message LIKE N''Database unavailable%''
+                 OR message LIKE N''Cannot reach the AMS-%''
+                 OR message LIKE N''API error 5%''
+                 OR message LIKE N''HTTP 5%''
+                 OR message LIKE N''SQL backup failed%''
+             );');
+IF OBJECT_ID(N'dbo.ams_notifications', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_notifications', N'actor_role') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_notifications', N'message') IS NOT NULL
+    EXEC(N'UPDATE dbo.ams_notifications
+           SET actor_role = N''System Log''
+           WHERE (actor_role IS NULL OR actor_role <> N''System Log'')
+             AND (
+                    message LIKE N''Database unavailable%''
+                 OR message LIKE N''Cannot reach the AMS-%''
+                 OR message LIKE N''API error 5%''
+                 OR message LIKE N''HTTP 5%''
+                 OR message LIKE N''SQL backup failed%''
+             );');
 """
 
 SCHEMA_INDEXES_SQL = """
