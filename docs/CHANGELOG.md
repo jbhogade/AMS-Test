@@ -1,5 +1,17 @@
 # AMS-Test change log
 
+## 2026-12-28 — Mobile Report (Reports Master)
+
+Per `docs/superpowers/specs/2026-12-28-mobile-report-design.md`:
+
+- **New Report Master tab `Mobile Report`** (`pages/reports.html` `data-report="mobile"`, `panel-mobile`; `js/mobile-report.js`). Computed live from `DUMMY_MOBILES` + each mobile's `history[]`/`lifecycleNotes[]`; no backfill, no schema change, so it covers both old rows and future entries.
+- **Categories**: `Purchased` (every mobile row; date = `purchaseDate`, else first `Added to Inventory*` history date, else blank `-`), `Assigned` (status `Assigned` / `In Repair` or `assignedTo` set; holder resolved via `amsGetEmployeeByAmsId`, date = `assignedDate` else last assign history), `Spare` (`In Store` and unassigned), `Replaced - With Reason` / `Replaced - Without Reason` (normal Replace and `NO OLD RECORD` replacements, each replacement counted once; reason parsed from `reason:` in history/lifecycle note, bare/blank counts as *Without Reason*), `E-scrap` (`Not Working` + `Retired / Scrapped`). Multi-category mobiles appear once per applicable category (Purchase always, plus current status/replacement events).
+- **UI**: KPI stat cards, Search (ID / IMEI1 / IMEI2 / make/model / site / status / holder / reason), Category / Site / From-To date filters, sortable/column-filterable table (full mobile ID via `amsComputeFullId`), Print (company letterhead + summary/scoped filters via `amsPrintDocument`), Export CSV (`amsExportTableToCsv`), Export Excel (`amsExportTableToXlsx`). Refreshes through `amsRefreshReportsPage`.
+- **Permission**: registry key `report.mobile` (label `Report: Mobile Report`) added to `AMS_PAGE_REGISTRY` and `AMS_ROLE_ACCESS_RECOMMENDED` (Standard/Admin/Super/Supreme `full`, Viewer `view`); existing role-access UIs list it automatically, no backend change.
+- **Tests**: JSDOM harness `/tmp/opencode/mobile_report_unit.mjs` 41/41 (classification counts, reason parsing, old-row blank dates, filters, KPIs, search by IMEI 2, print summary, CSV extraction, Viewer tab `view` vs `none`, live refresh). `node --check` clean on all edited JS; Django suite 107 OK / 7 skipped (sqlite override settings; 7 `PasswordChangeGateTests` fail only because `test_security.py` needs SQL Server `ams_users`).
+- Cache-bust: `reports.js?v=el2`, `mobile-report.js?v=el1`.
+- AMS-v4-0 mirror pending user confirmation.
+
 ## 2026-12-25 — Error Log (server + browser errors, Actor Role = System Log)
 
 Follow-up: Database-unavailable toasts that `amsNotify` wrote into the Activity Log under the signed-in role (e.g. Super Root) now display and persist as **System Log**. Schema init auto-creates `dbo.ams_error_log` on existing databases and backfills leftover activity/notification rows. Cache-bust `dummy-data.js?v=el2`, `log-report.js?v=el2`.

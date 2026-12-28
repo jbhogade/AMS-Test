@@ -4588,6 +4588,7 @@ const AMS_PAGE_REGISTRY = [
     { key: "report.sparePartsRestock",  label: "Report: Spare Parts Restock" },
     { key: "report.sparePartsUsed",     label: "Report: Spare Parts Used" },
     { key: "report.assetDistribution",  label: "Report: Asset Distribution" },
+    { key: "report.mobile",             label: "Report: Mobile Report" },
 ];
 const AMS_DUMMY_USERS = [];
 
@@ -4643,6 +4644,7 @@ const AMS_ROLE_ACCESS_RECOMMENDED = {
     "report.sparePartsRestock": { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
     "report.sparePartsUsed":    { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
     "report.assetDistribution": { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
+    "report.mobile":            { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
 };
 
 function amsNormalizeAccessLevel(value) {
