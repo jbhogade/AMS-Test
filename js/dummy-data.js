@@ -464,6 +464,7 @@ const AMS_COLLECTIONS = {
     users:           () => AMS_DUMMY_USERS,
     exitRecords:     () => AMS_DUMMY_EXIT_RECORDS,
     assignmentEvents: () => AMS_DUMMY_ASSIGNMENT_EVENTS,
+    mobileHistory:   () => AMS_MOBILE_HISTORY,
     activityLog:     () => AMS_DUMMY_ACTIVITY_LOG,
     notifications:   () => AMS_DUMMY_NOTIFICATIONS,
 };
@@ -679,6 +680,9 @@ async function amsDbLoadAllAttempt() {
     if (typeof amsLoadUserPreferences === "function") await amsLoadUserPreferences();
     if (typeof amsBackfillAssignmentEvents === "function" && amsBackfillAssignmentEvents()) {
         amsDbSaveAsync("assignmentEvents");
+    }
+    if (typeof amsBackfillMobileHistory === "function" && amsBackfillMobileHistory()) {
+        amsDbSaveAsync("mobileHistory");
     }
 
     if (typeof amsBackfillReplacementRemarks === "function") amsBackfillReplacementRemarks();
@@ -1051,6 +1055,7 @@ async function amsPersistCollection(putPath, owner, storageKey, snapshot, key) {
 
 async function amsDbSave(key) {
     if (amsWritesBlocked()) return;
+    if (key !== "mobileHistory" && typeof amsFlushMobileHistorySave === "function") amsFlushMobileHistorySave();
     const getter = AMS_COLLECTIONS[key];
     if (!getter) return;
     const snapshot = getter();
@@ -1852,6 +1857,12 @@ const AMS_LOG_STORAGE_KEY = "ams_activity_log";
 const AMS_LOG_MAX = 1000;
 const AMS_DUMMY_ACTIVITY_LOG = [];
 const AMS_DUMMY_ASSIGNMENT_EVENTS = [];
+/* Append-only mobile lifecycle ledger persisted to dbo.ams_mobile_history.
+   Each row is one event from a mobile's history (or the initial purchase
+   entry / a historical replace) so the Mobile Report never depends on
+   history[] living only inside ams_mobiles.data_json. */
+const AMS_MOBILE_HISTORY = [];
+const AMS_MOBILE_HISTORY_MAX = 5000;
 
 function amsGetActivityLog() {
     return AMS_DUMMY_ACTIVITY_LOG;
@@ -1931,11 +1942,111 @@ function amsSaveAssignmentEventsSoon() {
     }, 50);
 }
 
+function amsMobileHistoryBaseId(item) {
+    if (!item) return "";
+    if (typeof amsBaseDisplayId === "function") {
+        const base = amsBaseDisplayId(item);
+        if (base) return String(base);
+    }
+    return String(item.displayId || item.id || item.amsAssetId || "");
+}
+
+function amsMobileHistoryReason(note, remarks) {
+    const raw = String(note || remarks || "").trim();
+    if (!raw) return null;
+    const m = raw.match(/Reason\s*:\s*(.*)$/i);
+    const val = (m ? m[1] : raw).trim();
+    if (!val || /^[-|.\s]*$/.test(val) || /^Reason\s*:/i.test(val)) return null;
+    return val;
+}
+
+/* Build one history-table row in the exact shape dbo.ams_mobile_history
+   stores (mirrors build_mobile_history_record in server/ams_django/ams/db.py). */
+function amsMobileHistoryRecord(mobile, hist, opts) {
+    mobile = mobile || {};
+    hist = hist || {};
+    const data = opts || {};
+    const baseId = amsMobileHistoryBaseId(mobile);
+    const actor = data.actor || null;
+    const note = String(hist.note || "");
+    const remarks = String(hist.remarks || "");
+    const actorMeta = actor || (typeof amsActorMeta === "function" ? amsActorMeta() : {});
+    return {
+        mobileId: baseId,
+        displayId: String(mobile.displayId || baseId || ""),
+        amsAssetId: String(mobile.amsAssetId || ""),
+        date: String(hist.date || ""),
+        action: String(hist.action || ""),
+        assignedTo: String((mobile.assignedTo || hist.assignedTo) || ""),
+        empId: String(hist.empId || ""),
+        empName: String(hist.empName || ""),
+        empDept: String(hist.empDept || ""),
+        assignedToSubordinate: hist.assignedToSubordinate || null,
+        assignedSubText: hist.assignedSubText || null,
+        accessories: typeof amsAccessoriesText === "function" ? amsAccessoriesText(hist.accessories) : (hist.accessories || ""),
+        statusLabel: String((hist.statusLabel || mobile.status) || ""),
+        assetIdFull: String((hist.assetIdFull || mobile.id) || ""),
+        note: note,
+        remarks: remarks,
+        reason: amsMobileHistoryReason(note, remarks),
+        source: data.source || "history",
+        actorUsername: String(actorMeta.actorUsername || ""),
+        actorRole: String(actorMeta.actorRole || ""),
+    };
+}
+
+function amsMobileHistoryHas(mobileId, action, date) {
+    const id = String(mobileId || "").toLowerCase();
+    const act = String(action || "");
+    const d = String(date || "");
+    return AMS_MOBILE_HISTORY.some(r => r
+        && String(r.mobileId || "").toLowerCase() === id
+        && String(r.action || "") === act
+        && String(r.date || "") === d);
+}
+
+function amsMobileHistoryPushEvent(mobile, hist, opts) {
+    if (!mobile || !hist) return null;
+    const rec = amsMobileHistoryRecord(mobile, hist, opts);
+    if (!rec.mobileId && !rec.action) return null;
+    AMS_MOBILE_HISTORY.unshift(rec);
+    if (AMS_MOBILE_HISTORY.length > AMS_MOBILE_HISTORY_MAX) AMS_MOBILE_HISTORY.length = AMS_MOBILE_HISTORY_MAX;
+    return rec;
+}
+
+let AMS_MOBILE_HISTORY_SAVE_TIMER = null;
+let AMS_MOBILE_HISTORY_SAVING = Promise.resolve();
+function amsFlushMobileHistorySave() {
+    if (AMS_MOBILE_HISTORY_SAVE_TIMER) {
+        clearTimeout(AMS_MOBILE_HISTORY_SAVE_TIMER);
+        AMS_MOBILE_HISTORY_SAVE_TIMER = null;
+    }
+    if (typeof amsDbSave !== "function" || typeof amsDbIsReady !== "function" || !amsDbIsReady()) return;
+    /* Serialize ledger PUTs so an older snapshot can never land after a newer
+       one, and let the refresh loop see the save as in flight. */
+    AMS_MOBILE_HISTORY_SAVING = AMS_MOBILE_HISTORY_SAVING
+        .catch(() => {})
+        .then(() => amsDbSave("mobileHistory"))
+        .catch(() => {});
+}
+function amsSaveMobileHistorySoon() {
+    if (typeof amsDbSaveAsync !== "function") return;
+    if (AMS_MOBILE_HISTORY_SAVE_TIMER) clearTimeout(AMS_MOBILE_HISTORY_SAVE_TIMER);
+    AMS_MOBILE_HISTORY_SAVE_TIMER = setTimeout(() => {
+        AMS_MOBILE_HISTORY_SAVE_TIMER = null;
+        amsFlushMobileHistorySave();
+    }, 50);
+}
+
 function amsPushItemHistory(item, kind, hist) {
     if (!item || !hist) return;
     if (!Array.isArray(item.history)) item.history = [];
     item.history.push(hist);
     amsRecordAssignmentEvent(item, kind, hist);
+    if (kind === "mobile") {
+        amsMobileHistoryPushEvent(item, hist, { source: "history" });
+        amsSaveMobileHistorySoon();
+    }
 }
 
 async function amsMigrateActivityLogFromLocal() {
@@ -1985,6 +2096,26 @@ function amsBackfillAssignmentEvents() {
     });
     AMS_DUMMY_ASSIGNMENT_EVENTS.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
     return AMS_DUMMY_ASSIGNMENT_EVENTS.length > 0;
+}
+
+/* One-time client backfill of the mobile history ledger for databases whose
+   history[] lived only inside ams_mobiles.data_json (the server-side
+   backfill_mobile_history() in db.py normally covers this on startup). */
+function amsBackfillMobileHistory() {
+    if (AMS_MOBILE_HISTORY.length) return false;
+    const list = (typeof DUMMY_MOBILES !== "undefined" && Array.isArray(DUMMY_MOBILES)) ? DUMMY_MOBILES : [];
+    const rows = [];
+    const blankActor = { actorUsername: "", actorRole: "" };
+    list.forEach(a => {
+        (Array.isArray(a.history) ? a.history : []).forEach(h => {
+            if (!h || typeof h !== "object") return;
+            const rec = amsMobileHistoryRecord(a, h, { source: "history", actor: blankActor });
+            if (rec.mobileId || rec.action) rows.push(rec);
+        });
+    });
+    rows.sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
+    AMS_MOBILE_HISTORY.push.apply(AMS_MOBILE_HISTORY, rows);
+    return AMS_MOBILE_HISTORY.length > 0;
 }
 
 function amsTimeAgo(iso) {

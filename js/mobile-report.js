@@ -50,8 +50,49 @@ function amsMobileReportIsoDate(val) {
     return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : "";
 }
 
-/* First / last history entry matching a predicate, in chronological order. */
+/* History rows for a mobile from the dedicated ams_mobile_history table
+   (AMS_MOBILE_HISTORY). Returns null when the table has no rows for this
+   mobile so the caller can fall back to data_json history[]. */
+function amsMobileReportHistoryFromTable(a) {
+    if (typeof AMS_MOBILE_HISTORY === "undefined" || !Array.isArray(AMS_MOBILE_HISTORY)
+        || !AMS_MOBILE_HISTORY.length || !a) return null;
+    const keys = new Set();
+    const addKey = v => { if (v) keys.add(String(v).trim().toLowerCase()); };
+    addKey(typeof amsBaseDisplayId === "function" ? amsBaseDisplayId(a) : "");
+    addKey(a.displayId);
+    addKey(a.id);
+    addKey(a.amsAssetId);
+    if (!keys.size) return null;
+    const rows = AMS_MOBILE_HISTORY.filter(r => r && (
+        keys.has(String(r.mobileId || "").trim().toLowerCase())
+        || keys.has(String(r.displayId || "").trim().toLowerCase())
+        || keys.has(String(r.amsAssetId || "").trim().toLowerCase())
+        || keys.has(String(r.assetIdFull || "").trim().toLowerCase())
+    ));
+    if (!rows.length) return null;
+    return rows
+        .map((r, i) => ({ r, i }))
+        .sort((x, y) => String(x.r.date || "").localeCompare(String(y.r.date || "")) || (x.i - y.i))
+        .map(x => ({
+            date: x.r.date || "",
+            action: x.r.action || "",
+            note: x.r.note || "",
+            remarks: x.r.remarks || "",
+            statusLabel: x.r.statusLabel || "",
+            empId: x.r.empId || "",
+            empName: x.r.empName || "",
+            empDept: x.r.empDept || "",
+            assetIdFull: x.r.assetIdFull || "",
+            accessories: x.r.accessories || "",
+            reason: x.r.reason || "",
+        }));
+}
+
+/* First / last history entry matching a predicate, in chronological order.
+   Prefers the ams_mobile_history table; falls back to data_json history[]. */
 function amsMobileReportHistory(a) {
+    const fromTable = amsMobileReportHistoryFromTable(a);
+    if (fromTable) return fromTable;
     return Array.isArray(a && a.history) ? a.history.filter(h => h && typeof h === "object") : [];
 }
 

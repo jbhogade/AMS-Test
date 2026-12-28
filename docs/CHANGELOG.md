@@ -1,5 +1,14 @@
 # AMS-Test change log
 
+## 2026-12-28 — Mobile history table (`dbo.ams_mobile_history`)
+
+- **New table `dbo.ams_mobile_history`** (append-only mobile lifecycle ledger: `event_date`, `action`, `mobile_id`, `display_id`, `ams_asset_id`, `assigned_to`, `emp_id`, `emp_name`, `emp_dept`, `assigned_to_subordinate`, `assigned_sub_text`, `accessories`, `status_after`, `item_id_full`, `reason`, `remarks`, `note`, `source`, `actor_username`, `actor_role`, `data_json`, `updated_at`) with indexes `IX_ams_mobile_history_mobile(mobile_id, event_date)` and `IX_ams_mobile_history_action(action)`. Added to `server/ams_django/ams/db.py` (`SCHEMA_TABLES_SQL` / `SCHEMA_INDEXES_SQL`) and idempotently in a `GO` batch in `database/AMS-TEST.sql`.
+- **Collection `mobileHistory`** (`ALLOWED_KEYS`, writes Standard User+, `access.py` + `TABLE_DEFS` in `db.py`): frontend records every mobile history push (`amsPushItemHistory` when `kind === "mobile"`) into `AMS_MOBILE_HISTORY` (`amsMobileHistoryRecord` / `amsMobileHistoryPushEvent`), persisted with `amsDbSave("mobileHistory")` via `amsFlushMobileHistorySave()` (serialised, also flushed before any other mobile save). `js/mobile-report.js` now reads per-mobile history from `AMS_MOBILE_HISTORY` first (full/display/AMS ID match, chronological) and falls back to `data_json` `history[]` when the table has no rows for that mobile.
+- **Backfill (old data)**: `AmsDb.backfill_mobile_history()` runs once from `initialize()` while the table is empty, copying each `ams_mobiles.data_json` `history[]` event (`build_mobile_history_record` mirrors the frontend shape, extracts `Reason:` text, computes `mobileId` via `displayId`/leading-ID prefix). `database/AMS-TEST.sql` has the matching one-time `OPENJSON` backfill batch. Client-side `amsBackfillMobileHistory()` is the fallback when the API load comes before/without the server backfill. Re-running the SQL batch or restarting Django never duplicates rows.
+- **Tests**: `ams/tests/test_engine.py` adds `MobileHistoryTests` (collection/column promotion, display-ID prefix, reason parsing, record shape); Django suite 117 OK (124 total, 7 `PasswordChangeGateTests` fail only without SQL Server `ams_users`, 7 skipped). New JSDOM harness `/tmp/opencode/mobile_history_unit.mjs` 17/17; existing harnesses still green (`mobile_report_unit.mjs` 41/41, `error_log_unit.mjs` 45/45, `password_gate_unit.mjs` 18/18, `refresh_unit.mjs` 31/31).
+- **Upgrade steps on an existing database**: run `database/Setup-AMS-TEST.bat` (or let Django startup create the table/backfill), **restart the Django** server, hard-refresh (`Ctrl+F5`). Cache-bust: `dummy-data.js?v=el3`, `mobile-report.js?v=el2`.
+- AMS-v4-0 mirror pending user confirmation.
+
 ## 2026-12-28 — Mobile Report (Reports Master)
 
 Per `docs/superpowers/specs/2026-12-28-mobile-report-design.md`:
