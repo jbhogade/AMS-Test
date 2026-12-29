@@ -1,5 +1,14 @@
 # AMS-Test change log
 
+## 2026-12-29 — Live password condition checklist (red -> green)
+
+- **Shared validator + checklist** (`js/dummy-data.js`): `amsPasswordChecks`, `amsIsValidPassword`, `AMS_PW_MESSAGE` (mirrors `server/ams_django/ams/passwords.py`: 8-128 chars, uppercase, lowercase, digit, symbol), `amsPasswordChecklistHtml`, `amsPasswordChecklistUpdate`, `amsPasswordChecklistBind`. Each rule row starts red with an x and turns green with a check as soon as the typed password meets it; the confirm row (`Passwords match`) only appears where a confirm field exists.
+- **Where shown**: Profile > Change Password (`pages/profile.html`, `js/profile.js`), the forced "Set a new password" overlay (`js/layout.js`, on every page), and User Master Add / Edit password field (`js/master-table.js`). User Master and the gate now also block weak passwords client-side before calling the API (User Master previously had no pre-check; Profile already had one, now uses the shared helper/message).
+- **Styles** (`css/main.css`): `.ams-pw-checks` / `.ams-pw-check` (red until met, green when met, x -> check glyph).
+- **Tests**: new JSDOM harness `/tmp/opencode/pw_checklist_unit.mjs` 30/30 (helper, Profile, gate, User Master red->green states and client blocking); existing harnesses still green (`mobile_report_unit` 51, `mobile_history_unit` 17, `error_log_unit` 45, `password_gate_unit` 18, `refresh_unit` 31, `assign_no_old_record` 50); Django sqlite 124 tests (7 `PasswordChangeGateTests` still need SQL Server).
+- Cache-bust: `dummy-data.js?v=el5`, `main.css?v=pw2`, `layout.js?v=pw2`, `master-table.js?v=fz4`, `profile.js?v=pw2` (all pages).
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`).
+
 ## 2026-12-29 — Assign To (Subordinate / Actual User) in Mobiles history + Mobile Report
 
 - **Mobile Report** (`js/mobile-report.js`): new sortable column **Assign To (Subordinate / Actual User)** after `Holder / Replacement`; `actualUser` on every row (`Purchase`/`Assigned` resolve the current subordinate, spare/e-scrap/replaced rows blank). User Master subordinate renders `Name (CompanyEmpId)` via `amsGetEmployeeByAmsId` / `amsGetEmployeeDisplayId`; free-text "Other / Not in User Master" renders `text (Other / Not in User Master)`. Holder column becomes `Direct -> Actual` when the actual name differs. Search includes `actualUser`; new KPI card + print summary line `Assigned - Other / Not in User Master` (`amsMobileReportCounts().otherActualUser`).

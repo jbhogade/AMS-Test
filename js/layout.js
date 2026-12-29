@@ -375,7 +375,8 @@ function amsShowPwGate() {
                 <label for="ams-pw-gate-confirm">Confirm New Password</label>
                 <input type="password" id="ams-pw-gate-confirm" class="input" autocomplete="new-password">
             </div>
-            <p class="form-hint" style="margin:-4px 0 10px;">Use 8-128 characters with an uppercase letter, a lowercase letter, a digit and a symbol. It cannot match your current password or one of your last 3 passwords.</p>
+            ${typeof amsPasswordChecklistHtml === "function" ? amsPasswordChecklistHtml("ams-pw-gate-rules") : ""}
+            <p class="form-hint" style="margin:-4px 0 10px;">It cannot match your current password or one of your last 3 passwords.</p>
             <div class="ams-pw-gate-error" id="ams-pw-gate-error"></div>
             <div class="ams-pw-gate-actions">
                 <button type="button" class="btn" id="ams-pw-gate-logout">Sign Out</button>
@@ -388,6 +389,8 @@ function amsShowPwGate() {
     const saveBtn = document.getElementById("ams-pw-gate-save");
     const setErr = (msg) => { if (errEl) errEl.textContent = msg || ""; };
 
+    if (typeof amsPasswordChecklistBind === "function") amsPasswordChecklistBind("ams-pw-gate-new", "ams-pw-gate-rules", "ams-pw-gate-confirm");
+
     document.getElementById("ams-pw-gate-logout").addEventListener("click", function () {
         if (typeof amsLogout === "function") amsLogout();
     });
@@ -398,6 +401,7 @@ function amsShowPwGate() {
         const confirm = (document.getElementById("ams-pw-gate-confirm").value || "");
         setErr("");
         if (!current || !fresh) { setErr("Current and new passwords are required."); return; }
+        if (typeof amsIsValidPassword === "function" && !amsIsValidPassword(fresh)) { setErr(AMS_PW_MESSAGE); return; }
         if (fresh !== confirm) { setErr("New password and confirmation do not match."); return; }
         saveBtn.disabled = true;
         saveBtn.textContent = "Saving...";
