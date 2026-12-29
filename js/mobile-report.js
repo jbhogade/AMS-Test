@@ -82,6 +82,8 @@ function amsMobileReportHistoryFromTable(a) {
             empId: x.r.empId || "",
             empName: x.r.empName || "",
             empDept: x.r.empDept || "",
+            assignedToSubordinate: x.r.assignedToSubordinate || null,
+            assignedSubText: x.r.assignedSubText || null,
             assetIdFull: x.r.assetIdFull || "",
             accessories: x.r.accessories || "",
             reason: x.r.reason || "",
@@ -174,14 +176,44 @@ function amsMobileReportHolder(a) {
         ? amsGetEmployeeByAmsId(a.assignedTo) : null;
     const direct = e ? e.name : (a && a.assignedTo ? String(a.assignedTo) : "");
     if (!direct) return "";
-    let sub = "";
+    const actual = amsMobileReportActualUserParts(a);
+    return actual && actual.name && actual.name !== direct ? `${direct} -> ${actual.name}` : direct;
+}
+
+/* "Assign To (Subordinate / Actual User)" for a currently-held mobile:
+   - User Master employee: assignedToSubordinate (name + company Employee ID)
+   - Other / Not in User Master: assignedSubText (free text) flagged as not-in-master.
+   Returns "" when no subordinate/actual user is recorded. */
+function amsMobileReportActualUser(a) {
+    return amsMobileReportActualUserParts(a).text;
+}
+
+function amsMobileReportActualUserParts(a) {
+    a = a || {};
     if (a.assignedToSubordinate) {
         const s = typeof amsGetEmployeeByAmsId === "function" ? amsGetEmployeeByAmsId(a.assignedToSubordinate) : null;
-        sub = s ? s.name : String(a.assignedToSubordinate);
-    } else if (a.assignedSubText) {
-        sub = String(a.assignedSubText);
+        if (s) {
+            const empId = typeof amsGetEmployeeDisplayId === "function" ? amsGetEmployeeDisplayId(s) : (s.empIdCompany || s.empId || "");
+            return {
+                text: empId ? `${s.name} (${empId})` : s.name,
+                name: s.name,
+                empId: empId || "",
+                other: false,
+            };
+        }
+        const raw = String(a.assignedToSubordinate);
+        return { text: raw, name: raw, empId: "", other: false };
     }
-    return sub ? `${direct} -> ${sub}` : direct;
+    if (a.assignedSubText) {
+        const text = String(a.assignedSubText).trim();
+        return {
+            text: `${text} (Other / Not in User Master)`,
+            name: text,
+            empId: "",
+            other: true,
+        };
+    }
+    return { text: "", name: "", empId: "", other: false };
 }
 
 function amsMobileReportMobileType(a) {
@@ -229,6 +261,7 @@ function amsMobileReportPurchasedRows(a) {
         site: amsMobileReportSite(a),
         status: amsMobileReportStatus(a) || "-",
         holder: amsMobileReportHolder(a),
+        actualUser: amsMobileReportActualUser(a),
         purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
         reason: "",
     }];
@@ -249,6 +282,7 @@ function amsMobileReportAssignedRows(a) {
         site: amsMobileReportSite(a),
         status: amsMobileReportStatus(a) || "Assigned",
         holder: amsMobileReportHolder(a),
+        actualUser: amsMobileReportActualUser(a),
         purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
         reason: "",
     }];
@@ -267,6 +301,7 @@ function amsMobileReportSpareRows(a) {
         site: amsMobileReportSite(a),
         status: amsMobileReportStatus(a) || "In Store",
         holder: "",
+        actualUser: "",
         purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
         reason: "",
     }];
@@ -297,6 +332,7 @@ function amsMobileReportEscrapRows(a) {
         site: amsMobileReportSite(a),
         status,
         holder: "",
+        actualUser: "",
         purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
         reason,
     }];
@@ -325,6 +361,7 @@ function amsMobileReportReplacedRows(a) {
             site: amsMobileReportSite(a),
             status: "Replaced",
             holder: replacement ? `Replaced by ${replacement}` : "-",
+            actualUser: "",
             purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
             reason: reason || "No reason recorded",
         });
@@ -343,6 +380,7 @@ function amsMobileReportReplacedRows(a) {
             site: amsMobileReportSite(a),
             status: "Replaced (No old record)",
             holder: "No old record",
+            actualUser: "",
             purchaseDate: amsMobileReportIsoDate(a.purchaseDate),
             reason: reason || "No reason recorded",
         });
@@ -375,7 +413,7 @@ function amsMobileReportFilteredRows() {
         if (fromDate && (!r.date || r.date < fromDate)) return false;
         if (toDate && (!r.date || r.date > toDate)) return false;
         if (search) {
-            const hay = [r.mobileId, r.mobileTypeRaw, r.imei, r.site, r.status, r.holder, r.reason]
+            const hay = [r.mobileId, r.mobileTypeRaw, r.imei, r.site, r.status, r.holder, r.actualUser, r.reason]
                 .join(" ").toLowerCase();
             if (!hay.includes(search)) return false;
         }
@@ -392,6 +430,7 @@ function amsMobileReportCounts(rows) {
         replacedWith: count("Replaced - With Reason"),
         replacedWithout: count("Replaced - Without Reason"),
         escrap: count("E-scrap"),
+        otherActualUser: rows.filter(r => r.category === "Assigned" && /\(Other \/ Not in User Master\)$/.test(String(r.actualUser || ""))).length,
     };
 }
 
@@ -406,6 +445,7 @@ function amsMobileReportRenderKpis(rows) {
         { label: "Replaced - With Reason", value: c.replacedWith, cls: "accent-warning" },
         { label: "Replaced - Without Reason", value: c.replacedWithout, cls: "accent-danger" },
         { label: "E-scrap (Not Working / Scrapped)", value: c.escrap, cls: "accent-danger" },
+        { label: "Assigned - Other / Not in User Master", value: c.otherActualUser, cls: "accent-warning" },
     ];
     box.innerHTML = cards.map(t => `
         <div class="stat-card ${t.cls}" data-kpi="${amsMobileReportEscape(t.label)}">
@@ -432,6 +472,7 @@ function amsMobileReportRenderTable() {
         site: r => r.site,
         status: r => r.status,
         holder: r => r.holder,
+        actualUser: r => r.actualUser || "",
         purchase: r => r.purchaseDate,
         reason: r => r.reason,
     };
@@ -448,11 +489,12 @@ function amsMobileReportRenderTable() {
         <td>${amsMobileReportEscape(r.site) || "-"}</td>
         <td>${amsMobileReportEscape(r.status) || "-"}</td>
         <td>${amsMobileReportEscape(r.holder) || "-"}</td>
+        <td>${amsMobileReportEscape(r.actualUser) || "-"}</td>
         <td class="mono">${r.purchaseDate ? amsMobileReportEscape(amsFormatDate(r.purchaseDate)) : "-"}</td>
         <td>${amsMobileReportEscape(r.reason) || "-"}</td>
-    </tr>`).join("") : `<tr><td colspan="10" style="color:var(--text-secondary)">No mobile records match these filters</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="11" style="color:var(--text-secondary)">No mobile records match these filters</td></tr>`;
 
-    const keys = ["category", "date", "mobileId", "type", "imei", "site", "status", "holder", "purchase", "reason"];
+    const keys = ["category", "date", "mobileId", "type", "imei", "site", "status", "holder", "actualUser", "purchase", "reason"];
     table.innerHTML = `
         <thead><tr>
             ${amsSortableTh(tableId, "category", "Category")}
@@ -463,6 +505,7 @@ function amsMobileReportRenderTable() {
             ${amsSortableTh(tableId, "site", "Site")}
             ${amsSortableTh(tableId, "status", "Status / Event")}
             ${amsSortableTh(tableId, "holder", "Holder / Replacement")}
+            ${amsSortableTh(tableId, "actualUser", "Assign To (Subordinate / Actual User)")}
             ${amsSortableTh(tableId, "purchase", "Purchase Date")}
             ${amsSortableTh(tableId, "reason", "Reason / Remark")}
         </tr>${amsFilterHeadRow(tableId, keys)}</thead>
@@ -487,6 +530,7 @@ function amsMobileReportSummaryHtml() {
             <div><strong>Replaced - With Reason:</strong> ${c.replacedWith}</div>
             <div><strong>Replaced - Without Reason:</strong> ${c.replacedWithout}</div>
             <div><strong>E-scrap:</strong> ${c.escrap}</div>
+            <div><strong>Assigned - Other / Not in User Master:</strong> ${c.otherActualUser}</div>
             <div><strong>Date Range:</strong> ${amsMobileReportEscape(range)}</div>
         </div>`;
 }

@@ -1,5 +1,14 @@
 # AMS-Test change log
 
+## 2026-12-29 — Assign To (Subordinate / Actual User) in Mobiles history + Mobile Report
+
+- **Mobile Report** (`js/mobile-report.js`): new sortable column **Assign To (Subordinate / Actual User)** after `Holder / Replacement`; `actualUser` on every row (`Purchase`/`Assigned` resolve the current subordinate, spare/e-scrap/replaced rows blank). User Master subordinate renders `Name (CompanyEmpId)` via `amsGetEmployeeByAmsId` / `amsGetEmployeeDisplayId`; free-text "Other / Not in User Master" renders `text (Other / Not in User Master)`. Holder column becomes `Direct -> Actual` when the actual name differs. Search includes `actualUser`; new KPI card + print summary line `Assigned - Other / Not in User Master` (`amsMobileReportCounts().otherActualUser`).
+- **History snapshot** (`js/dummy-data.js`, `js/mobiles.js`, `server/ams_django/ams/db.py` already stored `assigned_to_subordinate` / `assigned_sub_text`): every mobile history push now carries `assignedToSubordinate` / `assignedSubText` at event time — assign/update, no-old-record, replace (old + new), swap, return, transfer, not-working, retired/scrapped, exit return, and SIM-master issue — so the ledger keeps who actually held the mobile after the mobile record's fields are cleared. `amsPushItemHistory` also snapshots the current holder for any mobile event missing the fields.
+- **Mobile ID Record modal + Excel download** (`js/mobiles.js`): new `Assign To (Subordinate / Actual User)` column (after Department) using `amsHistoryActualUserText`; table colspan 9 -> 10.
+- **Tests**: `/tmp/opencode/mobile_report_unit.mjs` extended to 51 checks (User Master name+ID, free-text flagged, KPI, search by actual user, print summary, 11-column table); `/tmp/opencode/mobile_history_unit.mjs` 17/17; `node --check` clean.
+- Cache-bust: `dummy-data.js?v=el4` (all pages), `mobiles.js?v=anr3` (`pages/mobiles.html`), `mobile-report.js?v=el3` (`pages/reports.html`).
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`). AMS-v4-0 mirror pending user confirmation.
+
 ## 2026-12-28 — Mobile history table (`dbo.ams_mobile_history`)
 
 - **New table `dbo.ams_mobile_history`** (append-only mobile lifecycle ledger: `event_date`, `action`, `mobile_id`, `display_id`, `ams_asset_id`, `assigned_to`, `emp_id`, `emp_name`, `emp_dept`, `assigned_to_subordinate`, `assigned_sub_text`, `accessories`, `status_after`, `item_id_full`, `reason`, `remarks`, `note`, `source`, `actor_username`, `actor_role`, `data_json`, `updated_at`) with indexes `IX_ams_mobile_history_mobile(mobile_id, event_date)` and `IX_ams_mobile_history_action(action)`. Added to `server/ams_django/ams/db.py` (`SCHEMA_TABLES_SQL` / `SCHEMA_INDEXES_SQL`) and idempotently in a `GO` batch in `database/AMS-TEST.sql`.

@@ -1335,6 +1335,8 @@ function amsApplyNoOldRecordReplacement(item, opts) {
             assetIdFull: event.assetIdFull || "",
             statusLabel: event.statusLabel || "",
             accessories: event.accessories || "",
+            assignedToSubordinate: event.assignedToSubordinate !== undefined ? event.assignedToSubordinate : (item.assignedToSubordinate || null),
+            assignedSubText: event.assignedSubText !== undefined ? event.assignedSubText : (item.assignedSubText || null),
         });
     }
     return { date: date, reason: reason, note: note };
@@ -2040,6 +2042,13 @@ function amsSaveMobileHistorySoon() {
 
 function amsPushItemHistory(item, kind, hist) {
     if (!item || !hist) return;
+    /* Snapshot the actual holder recorded at this event so the history ledger
+       keeps it even when the mobile is later returned / reassigned (the mobile
+       record's own assignedToSubordinate / assignedSubText is cleared then). */
+    if (kind === "mobile" && hist.assignedToSubordinate === undefined && hist.assignedSubText === undefined && item.assignedTo) {
+        hist.assignedToSubordinate = item.assignedToSubordinate || null;
+        hist.assignedSubText = item.assignedSubText || null;
+    }
     if (!Array.isArray(item.history)) item.history = [];
     item.history.push(hist);
     amsRecordAssignmentEvent(item, kind, hist);
@@ -2921,6 +2930,8 @@ function amsIssueMobileToEmployee(m, empId, assignDate, remarks, subId, subText)
             assetIdFull: m.id,
             statusLabel: "Assigned",
             note: remarks || "Linked from SIM Card Master",
+            assignedToSubordinate: m.assignedToSubordinate || null,
+            assignedSubText: m.assignedSubText || null,
         });
     }
     return true;
@@ -3915,6 +3926,8 @@ function amsMarkHoldingReturnedOnExit(item, emp, returnDate, note, kind, accesso
     if (!item || !emp || item.assignedTo !== emp.amsId) return false;
     const alreadyNoted = amsHoldingHasExitReturnNote(item);
     const accNote = amsExitAccessoriesNote(item, accessories);
+    const heldSubId = item.assignedToSubordinate || null;
+    const heldSubText = item.assignedSubText || null;
     if (!alreadyNoted) {
         const displayId = kind === "sim"
             ? (item.simId || "")
@@ -3930,6 +3943,8 @@ function amsMarkHoldingReturnedOnExit(item, emp, returnDate, note, kind, accesso
             accessories: accNote,
             remarks: note,
             note: note,
+            assignedToSubordinate: heldSubId,
+            assignedSubText: heldSubText,
         });
         amsAppendLifecycleNote(item, note, "exit-return");
         item.exitNote = note;
