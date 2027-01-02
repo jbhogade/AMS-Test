@@ -1,5 +1,12 @@
 # AMS-Test change log
 
+## 2027-01-02 — Audit pass 2: docs sync (idle auto-logout, password rules, SQL backup)
+
+- **Docs** (`README.md`, `docs/README.md`): added the Idle auto-logout paragraph (Settings > General, 5-10 min, `portalPrefs.idleTimeoutMinutes`, shared watcher from `initLayout`) so the docs match the shipped feature.
+- **Mirrored to AMS-v4-0** in the same pass: `sqlBackup` hidden from the Access Rights checklist and Role Access matrix (`js/role-access.js`, `js/access-rights.js`), `amsApiFetch` 403 stale-guard parity (`js/dummy-data.js`), missing `sql-backup` `PAGE_TITLES` entry (`js/layout.js`), `AmsConfig.ready()` backup folder init (`server/ams_django/ams/apps.py`), README/docs sync (no more "no password field" text), and cache-bust bumps (`layout.js?v=pw4`, `dummy-data.js?v=el7` / `?v=wr3`, `role-access.js?v=fz4`, `access-rights.js?v=fz4`; `pages/log-report.html` main.css `pw2`).
+- **Verification**: JS syntax OK both repos; harnesses idle_logout 27, password_gate 18, error_log 45, refresh 31, pw_checklist 37, mobile_report 51, mobile_history 17, warranty_asset 23, warranty_mobile 15, prefs_unit2_v4 all green on both repos; Django sqlite suite 134 tests both repos (same 7 sandbox-only `PasswordChangeGateTests` failures, 7 skipped); SQL schema 36 tables, columns identical across repos, no duplicate indexes, 0 broken local HTML refs.
+- **Restart the Django** server and hard-refresh (`Ctrl+F5`).
+
 ## 2027-01-02 — Audit fixes: AMS-v4-0 user Site parity, SQL duplicate indexes, dead code
 
 - **AMS-v4-0 user Site backend parity** (`server/ams_django/ams/db.py`, `views.py`, `database/AMS-v4-0.sql`): the v4 frontend already required a Site on User Master create/edit and read `sess.site`, but the v4 schema and API never stored or returned it. Added nullable `site NVARCHAR(200)` to `dbo.ams_users` and `dbo.ams_user_profiles` (CREATE + idempotent ALTER guards in both `db.py` and the SQL script), `site` in `_USER_COLUMNS`/`_row_to_user`/`users` TableDef, `create_user(..., site, display_name)` and `update_user(..., site=None)`, `site` in login / `profile_dict` / `user_summary` payloads, `site` required on `POST /api/auth/users`, and `site` persisted on user update. **Re-run `database/AMS-v4-0.sql` (or start the API, which applies the ALTER guards) to add the `site` columns to an existing AMS-v4-0 database.**

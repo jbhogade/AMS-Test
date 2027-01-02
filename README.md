@@ -30,6 +30,8 @@ Error Log: Log Report (`pages/log-report.html`) has an **Error Log** tab next to
 
 Password rules: new passwords must be 8-128 characters with an uppercase letter, a lowercase letter, a digit and a symbol, and cannot match the current password or one of the last 3 passwords. A newly created account or an account whose password was reset by an admin is forced to set a new password on next login (`mustChangePassword`): the API blocks every endpoint except `GET/PUT /api/auth/me` and logout, and every page shows a blocking "Set a new password" screen until the account owner chooses a new password. See `docs/superpowers/specs/2026-12-20-password-management-design.md`.
 
+Idle auto-logout: Settings > General (Super Root / Supreme Root) has **Auto-logout after inactivity (minutes)** (5-10, default 10), stored in `portalPrefs.idleTimeoutMinutes`. Every page starts a shared idle watcher from `initLayout` (activity is shared across tabs); on expiry the user is logged out with no warning and sent to `login.html`.
+
 ## Folder Structure
 
 ```
