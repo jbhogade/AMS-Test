@@ -1005,12 +1005,6 @@ def backup(request):
         return JsonResponse(
             {"error": "SQL backup failed. Check the API logs for details."}, status=500
         )
-        return JsonResponse(result)
-    except Exception as ex:  # noqa: BLE001 - never echo SQL/server details
-        logger.error("SQL backup failed: %s", ex)
-        return JsonResponse(
-            {"error": "SQL backup failed. Check the API logs for details."}, status=500
-        )
 
 
 # ---- frontend serving (same-origin static files) ----------------------------
